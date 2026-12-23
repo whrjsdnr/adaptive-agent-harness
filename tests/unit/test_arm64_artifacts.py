@@ -20,6 +20,13 @@ from adaptive_agent_harness.porting import arm64_artifacts as arm
 from adaptive_agent_harness.porting.oci_rootfs import FileInspection, elf_dynamic
 
 
+def static_report(verified, *findings, **extra):
+    """Offline stand-in matching controller.inspect(): blockers drive quarantine decisions."""
+    if not verified and not findings:
+        findings = ("NATIVE_STATIC_CONTRACT_UNKNOWN",)
+    return {**extra, "static_artifact_verified": verified, "policy_findings": list(findings)}
+
+
 def test_late_dynamic_string_table_is_read_as_bounded_data():
     position = 4 * 1024**2 + 128
     raw = bytearray(position + 32)
@@ -184,7 +191,7 @@ def test_nine_requests_reservation_failure_quarantine_restore(review, monkeypatc
     def inspect(root, row, *, architecture):
         assert architecture == "aarch64"
         assert controller.sha(root / row["filename"]) == row["sha256"]
-        return {"static_artifact_verified": failure != "content", "runtime_ABI_verified": False}
+        return static_report(failure != "content", runtime_ABI_verified=False)
 
     monkeypatch.setattr(controller, "inspect", inspect)
     monkeypatch.setattr(
@@ -202,6 +209,13 @@ def test_nine_requests_reservation_failure_quarantine_restore(review, monkeypatc
     )
     assert result["status"] == ("HALTED" if failure else "COMPLETED_WHEEL_STATIC_AUDIT_ONLY")
     assert result["ARM64_WHEEL_ARTIFACTS_VERIFIED"] is (failure is None)
+    # Each failure must halt for its own reason, not an incidental fixture/contract error.
+    assert (result.get("first_failure") or {}).get("reason") == {
+        None: None,
+        "TLS": "WHEEL_HTTPS_FAILURE",
+        "content": "WHEEL_CONTENT_OR_STATIC_ABI_BLOCKED_QUARANTINED",
+        "disk": "RESOURCE_DISK_SPACE_INSUFFICIENT",
+    }[failure]
     assert not result["ARM64_DEPENDENCY_LOCK_VERIFIED"]
     proof = controller.restore(path.parent / "execution")
     assert proof["verified"] and not result["dependency_lock_verified"]
@@ -249,7 +263,7 @@ def test_recovery_reuses_five_and_only_fetches_four_in_fresh_root(review, monkey
     def inspect(root, row, *, architecture):
         assert architecture == "aarch64"
         reads.append(row["filename"])
-        return {"static_artifact_verified": True}
+        return static_report(True)
 
     def transport(row, target, timeout):
         assert len(reads) >= 5
@@ -309,9 +323,9 @@ def test_origin_session_reuses_six_and_only_requests_three(review, monkeypatch, 
         reads.append(row["filename"])
         if row["name"] == "opencv-contrib-python":
             assert origin_approval == scope
-            return {"static_artifact_verified": not bad_reuse}
+            return static_report(not bad_reuse)
         assert origin_approval is None
-        return {"static_artifact_verified": True}
+        return static_report(True)
 
     def transport(row, target, timeout):
         assert len(reads) >= 6
@@ -407,7 +421,9 @@ def test_pandas_projection_separate_from_blocked_wheel_and_two_requests(
         reads.append(row["filename"])
         if row["name"] == "pillow":
             assert pillow_origin_approval == pillow_scope
-        return {"artifact": row, "static_artifact_verified": row["name"] != "pandas"}
+        if row["name"] == "pandas":
+            return static_report(False, arm64_pandas.BLOCKER, artifact=row)
+        return static_report(True, artifact=row)
 
     def project(root, report):
         assert report["static_artifact_verified"] is False

@@ -281,7 +281,11 @@ def test_reader_init_failure_cleans_capture(monkeypatch):
 
     events = []
     monkeypatch.setattr(runtime, "binding", lambda: {})
-    monkeypatch.setattr(runtime, "verify_runtime_versions", lambda: {})
+    monkeypatch.setattr(
+        runtime,
+        "verify_runtime_versions",
+        lambda file_agent: events.append(("versions", file_agent)) or {},
+    )
     monkeypatch.setattr(
         runtime,
         "capture_adapter",
@@ -297,7 +301,8 @@ def test_reader_init_failure_cleans_capture(monkeypatch):
     monkeypatch.setitem(sys.modules, "sensor_msgs.msg", SimpleNamespace(Image=object))
     with pytest.raises(RuntimeError, match="ROS init failed"):
         runtime.reader_main()
-    assert events == ["capture-cleaned"]
+    # Omitted file_agent keeps the original MOG2 contract: versions are checked without it.
+    assert events == [("versions", None), "capture-cleaned"]
 
 
 def test_zip_namespace_discovery_does_not_depend_on_cwd(tmp_path):

@@ -139,7 +139,7 @@ def test_start_receipt_and_explicit_resource_release(managed):
     assert manager.resource_snapshot().reserved_cpu_cores == 1
     assert handle.receipt() is None
     runtime.exited.set()
-    assert handle._done.wait(3)
+    assert handle._done.wait(30)
     assert manager.resource_snapshot().reserved_cpu_cores == 1
     receipt = handle.reconcile(manager)
     assert manager.status(handle.request.request_id).state == "COMPLETED"
@@ -157,7 +157,7 @@ def test_exit_semantics(managed, exit_code, expected):
     runtime = ControlledDocker(exit_code=exit_code)
     handle, manager = launch(managed, runtime)
     runtime.exited.set()
-    assert handle._done.wait(3)
+    assert handle._done.wait(30)
     handle.reconcile(manager)
     assert manager.status(handle.request.request_id).state == expected
 
@@ -174,7 +174,7 @@ def test_unconfirmed_cleanup_preserves_reservation(managed):
     runtime = ControlledDocker(failure="remove")
     handle, manager = launch(managed, runtime)
     runtime.exited.set()
-    assert handle._done.wait(3)
+    assert handle._done.wait(30)
     handle.reconcile(manager)
     assert manager.resource_snapshot().reserved_cpu_cores == 1
     assert manager.cancel(handle.request.request_id).state == "RUNNING"
@@ -189,7 +189,7 @@ def test_result_store_failure_is_unknown(managed, monkeypatch):
 
     monkeypatch.setattr(managed[2], "save_managed", fail)
     handle.runtime.exited.set()
-    assert handle._done.wait(3)
+    assert handle._done.wait(30)
     assert handle.reconcile(manager) is None
     assert handle.error_code == "EXECUTION_RECORD_FAILED"
     assert manager.list()[0].state == "UNKNOWN"
@@ -217,7 +217,7 @@ def test_package_tampering_blocks_before_runtime(managed):
 def test_receipt_tampering_rejected(managed):
     handle, manager = launch(managed)
     handle.runtime.exited.set()
-    assert handle._done.wait(3)
+    assert handle._done.wait(30)
     raw = handle.receipt().model_dump(mode="json")
     raw["result"]["runtime"]["stdout"] = "forged"
     with pytest.raises(ValueError, match="BINDING"):
@@ -291,7 +291,7 @@ def test_running_container_without_exit_proof_never_releases(managed):
 
     handle, manager = launch(managed, Uncertain())
     handle.runtime.exited.set()
-    assert handle._done.wait(3)
+    assert handle._done.wait(30)
     assert handle.receipt().result.runtime.termination_confirmed is False
     handle.reconcile(manager)
     assert manager.resource_snapshot().reserved_cpu_cores == 1
@@ -370,7 +370,7 @@ def test_timeout_zero_exit_is_cancelled_not_completed(managed):
             raise RuntimeFailure("COMMAND_TIMEOUT", "injected timeout")
 
     handle, manager = launch(managed, Timeout())
-    assert handle._done.wait(3)
+    assert handle._done.wait(30)
     receipt = handle.reconcile(manager)
     assert receipt.result.runtime.exit_code.value == 0
     assert receipt.result.runtime.timed_out

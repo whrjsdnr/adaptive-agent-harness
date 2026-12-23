@@ -304,3 +304,22 @@ def test_request_limit_and_secret_block_before_network(configured):
         p.review([{"role": "user", "content": "x" * 100000}], [])
     with pytest.raises(ProviderError, match="SENSITIVE"):
         p.review([{"role": "user", "content": "test-only-not-a-real-key"}], [])
+
+
+def test_full_tool_registry_fits_request_bound_and_excess_is_rejected(configured):
+    from adaptive_agent_harness.llm.providers import MAX_REQUEST_TOOLS
+    from adaptive_agent_harness.llm.tools import TOOLS
+
+    # Every tool-capable turn sends the whole registry; it must never exceed the bound.
+    assert len(TOOLS) <= MAX_REQUEST_TOOLS
+    provider = RESTProvider(configured("groq"))
+    messages = [{"role": "user", "content": "hello"}]
+    registry = [
+        {"name": name, "description": "d", "parameters": {"type": "object", "properties": {}}}
+        for name in TOOLS
+    ]
+    url, _ = provider._request(messages, registry)
+    assert url.startswith("https://")
+    excess = [{**registry[0], "name": f"t{i}"} for i in range(MAX_REQUEST_TOOLS + 1)]
+    with pytest.raises(ProviderError, match="PROVIDER_REQUEST_LIMIT"):
+        provider._request(messages, excess)

@@ -2,6 +2,7 @@ import json
 import os
 import zipfile
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from scripts import prepare_arm64_materialization_review as prepare
@@ -85,7 +86,13 @@ def fixture_review(tmp_path, monkeypatch):
         host_gid=os.getgid(),
         implementation_sha256=implementation_hash(),
     )
-    out = tmp_path / "review"
+    # The reviewer only accepts a new directory under <project>/artifacts. Use tmp_path as an
+    # isolated project root (helper scripts still hashed from the real tree) so the result does
+    # not depend on where pytest places its base temporary directory.
+    (tmp_path / "scripts").symlink_to(Path("scripts").absolute(), target_is_directory=True)
+    (tmp_path / "artifacts").mkdir()
+    monkeypatch.chdir(tmp_path)
+    out = tmp_path / "artifacts/review"
     info = prepare.create_review(
         out,
         plan,

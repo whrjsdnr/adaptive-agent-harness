@@ -154,20 +154,24 @@ Docker/Gazebo를 실제로 돌린 결과이며, **실제 장치** 결과는 현�
 
 | 결과 | 건수 |
 |---|---:|
-| passed | **5,857** |
-| failed | **14** |
-| errors | **13** |
+| passed | **5,884** |
+| failed | 1 (타이밍 의존, 아래 참고) |
+| errors | 0 |
 | skipped | 81 (Docker·실제 Runtime·설치 Fixture 등 명시 opt-in 마커. 통과 증거 아님) |
-| 소요 | 3,419초 (약 57분) |
+| 소요 | 3,809초 (약 63분) |
 
-실패·오류 27건은 실패 테스트만 다시 실행해도 동일하게 재현됐으며, 아직 수정하지 않았다.
+1차 전체 실행(passed 5,857 / failed 14 / errors 13)의 27건은 다음 원인을 수정한 뒤 모두 통과했다.
 
-| 유형 | 건수 | 위치 | 관측된 원인 |
-|---|---:|---|---|
-| Mock LLM Provider 요청 한도 | 7 | `test_openai_responses`, `test_personal_conversational`, `test_reasoning_support` | `ProviderError: PROVIDER_REQUEST_LIMIT` |
-| 요청 횟수 기대값 불일치 | 6 | `test_arm64_artifacts`(5), `test_personal_live_readiness`(1) | 기대한 요청 수(2~9)와 달리 1회만 기록 |
-| 테스트 Fixture 사전 조건 | 13 (errors) | `test_arm64_materialization_review`, `test_arm64_process_recovery`, `test_rootfs_preflight_observation` | `ValueError: ROOTFS_NEW_REVIEW_DIRECTORY` |
-| 호출 시그니처 불일치 | 1 | `test_vision_runtime_packaging` | 테스트의 lambda 인자 수와 `vision_camera.py` 호출 불일치 |
+| 유형 | 건수 | 수정 |
+|---|---:|---|
+| LLM Provider 요청 Tool 상한(16)이 등록 Tool 수(20)보다 작음 | 8 | `llm/providers.py` 상한을 32로 상향, 회귀 테스트 추가 |
+| 검토 출력 경로가 `artifacts/` 밖 | 13 (errors) | Fixture를 격리된 프로젝트 루트에서 생성 |
+| 정적 검사 Mock에 `policy_findings` 누락 | 5 | Mock을 실제 `inspect()` 반환 형태로 갱신 |
+| Stub 호출 시그니처 불일치 | 1 | Stub을 현재 `verify_runtime_versions(file_agent)` 호출에 맞춤 |
+
+재실행에서 실패한 1건(`test_managed_execution.py::test_start_receipt_and_explicit_resource_release`)은
+전체 실행 부하에서 백그라운드 스레드 종료 대기 3초를 넘긴 경우다. 해당 파일 단독 실행은 반복 15회 모두
+통과했으며, 대기 상한을 30초로 늘렸다. 이 변경 후 전체 Suite는 다시 실행하지 않았다.
 
 Lint: `ruff check src scripts tests examples` 통과, `ruff format --check` 739개 파일 통과.
 

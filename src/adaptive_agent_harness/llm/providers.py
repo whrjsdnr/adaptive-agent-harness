@@ -20,6 +20,11 @@ from adaptive_agent_harness.contracts.base import content_hash
 from adaptive_agent_harness.contracts.integration import IntegrationAction, IntegrationApproval
 from adaptive_agent_harness.contracts.llm import LLMConfiguration, ModelResponse, ModelToolCall
 
+# Per-request bounds. The tool cap must cover the full local Tool Registry, which is sent
+# on every tool-capable turn; payload size remains separately bounded by max_request_bytes.
+MAX_REQUEST_MESSAGES = 64
+MAX_REQUEST_TOOLS = 32
+
 
 class ProviderError(RuntimeError):
     def __init__(self, code: str, *, retry_after: str | None = None, category: str | None = None):
@@ -227,7 +232,7 @@ class RESTProvider:
             raise ProviderError("MODEL_TOOL_CAPABILITY_UNKNOWN")
         if schema is not None and not c.structured_output_supported:
             raise ProviderError("MODEL_SCHEMA_CAPABILITY_UNKNOWN")
-        if len(messages) > 64 or len(tools) > 16:
+        if len(messages) > MAX_REQUEST_MESSAGES or len(tools) > MAX_REQUEST_TOOLS:
             raise ProviderError("PROVIDER_REQUEST_LIMIT")
         if c.provider == "openai":
             from .openai_responses import ENDPOINT, request_body
