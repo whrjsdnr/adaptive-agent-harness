@@ -1,0 +1,14 @@
+{
+  "provider": "openrouter",
+  "model": "openrouter/free",
+  "network_enabled": false,
+  "free_usage_confirmed": false,
+  "free_model_allowlist": [],
+  "tools_supported": false,
+  "structured_output_supported": false,
+  "timeout_seconds": 30,
+  "max_output_tokens": 256,
+  "max_daily_requests": 3,
+  "max_session_tokens": 8192,
+  "max_steps": 3
+}

@@ -1,4 +1,6 @@
 .venv/
+.venv-laya/
+environments/laya/.venv/
 .cache/
 __pycache__/
 *.py[cod]
@@ -54,3 +56,6 @@ env/
 coverage.xml
 artifacts/*
 !artifacts/.gitkeep
+
+# Personal local state (SQLite, approvals and runtime output)
+.aah/

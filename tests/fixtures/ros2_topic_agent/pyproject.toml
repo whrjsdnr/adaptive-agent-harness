@@ -1,0 +1,6 @@
+[project]
+name = "aah-synthetic-ros2-topic-fixture"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+# rclpy/std_msgs are image-provided ROS Debian packages, never pip dependencies.
+dependencies = []

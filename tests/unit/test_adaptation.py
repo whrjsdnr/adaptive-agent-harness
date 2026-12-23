@@ -715,3 +715,23 @@ def test_experiment_store_symlink_root_rejected(tmp_path):
     link.symlink_to(real, target_is_directory=True)
     with pytest.raises(DataFailure, match="UNSAFE_PATH"):
         JsonExperimentStore(link)
+
+
+def test_strict_host_policy_holds_latency_gain_with_unknown_lifetime_resources(adaptation_case):
+    """Synthetic faster clock cannot supply missing final CPU/lifetime RAM evidence."""
+    ctx, executor, _, plan, approve, runtime, _ = adaptation_case
+    original_inspect = runtime.inspect
+
+    def faster(*args):
+        state = original_inspect(*args)
+        state["State"]["StartedAt"] = (
+            datetime.fromisoformat(state["State"]["FinishedAt"]) - timedelta(seconds=0.5)
+        ).isoformat()
+        return state
+
+    runtime.inspect = faster
+    executor.evaluator = ExperimentEvaluator(require_resource_evidence=True)
+    outcome = executor.execute(approve(plan()), **ctx)
+    assert outcome.status == "INCONCLUSIVE"
+    assert "FINAL_CPU_OR_LIFETIME_MEMORY_EVIDENCE_UNKNOWN" in outcome.reasons
+    assert outcome.validated_candidate is None and outcome.discarded

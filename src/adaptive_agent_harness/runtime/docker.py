@@ -28,10 +28,18 @@ class CommandResult:
 
 
 class DockerCLI:
-    def __init__(self, endpoint: str = "unix:///var/run/docker.sock"):
+    def __init__(
+        self,
+        endpoint: str = "unix:///var/run/docker.sock",
+        *,
+        binary: str = "docker",
+        environment: dict[str, str] | None = None,
+    ):
         if not endpoint.startswith("unix:///"):
             raise ValueError("Only an explicitly local Unix Docker socket is supported")
         self.endpoint = endpoint
+        self.binary = binary
+        self.environment = dict(environment) if environment is not None else None
         self._captures: dict[str, tuple[Thread, list]] = {}
 
     def command(
@@ -43,7 +51,11 @@ class DockerCLI:
         limit: int = 1048576,
         allow_nonzero: bool = False,
     ) -> CommandResult:
-        env = {k: v for k, v in os.environ.items() if not k.startswith("DOCKER_")}
+        env = (
+            dict(self.environment)
+            if self.environment is not None
+            else {k: v for k, v in os.environ.items() if not k.startswith("DOCKER_")}
+        )
         buffers = [bytearray(), bytearray()]
         truncated = [False, False]
 
@@ -56,7 +68,7 @@ class DockerCLI:
 
         try:
             process = subprocess.Popen(
-                ["docker", "--host", self.endpoint, *args],
+                [self.binary, "--host", self.endpoint, *args],
                 cwd=cwd,
                 env=env,
                 stdin=subprocess.DEVNULL,
@@ -115,6 +127,7 @@ class DockerCLI:
         self.command(
             [
                 "build",
+                "--pull=false",
                 "--force-rm",
                 "--network",
                 "default" if network else "none",
@@ -143,6 +156,17 @@ class DockerCLI:
         spec: ContainerHarnessSpecification,
         environment: dict[str, str],
     ) -> str:
+        result = self.command(self.create_arguments(name, image, spec, environment), cwd=Path("/"))
+        return result.stdout.decode().strip()
+
+    def create_arguments(
+        self,
+        name: str,
+        image: str,
+        spec: ContainerHarnessSpecification,
+        environment: dict[str, str],
+    ) -> list[str]:
+        """Render the actual runtime argv for exact review without invoking Docker."""
         limits, security = spec.resource_limits, spec.security
         args = [
             "create",
@@ -174,12 +198,20 @@ class DockerCLI:
             "--entrypoint",
             spec.argv[0],
         ]
+        if spec.placement is not None:
+            if spec.placement.cpu_affinity:
+                args += ["--cpuset-cpus", ",".join(map(str, spec.placement.cpu_affinity))]
+            for path, options in spec.placement.tmpfs_options(
+                security.user_id, security.group_id
+            ).items():
+                args += ["--tmpfs", path + ":" + options]
         if security.read_only_rootfs_compatible.value is True:
             args.append("--read-only")
+        for key, value in sorted(getattr(self, "additional_labels", {}).items()):
+            args += ["--label", key + "=" + value]
         for key, value in sorted(environment.items()):
             args += ["--env", f"{key}={value}"]
-        result = self.command([*args, image, *spec.argv[1:]], cwd=Path("/"))
-        return result.stdout.decode().strip()
+        return [*args, image, *spec.argv[1:]]
 
     def inspect(self, name: str) -> dict:
         data = json.loads(self.command(["inspect", name], cwd=Path("/")).stdout)[0]
@@ -213,10 +245,34 @@ class DockerCLI:
             config.get("WorkingDir") == spec.working_directory.value,
             config.get("Entrypoint") == [spec.argv[0]],
             (config.get("Cmd") or []) == list(spec.argv[1:]),
-            not data.get("Mounts"),
+            (not data.get("Mounts") and not (spec.placement and spec.placement.scratch_bytes))
+            or (
+                not data.get("Mounts")
+                and bool(spec.placement and spec.placement.scratch_bytes)
+                and data.get("State", {}).get("Status") == "created"
+                and data.get("State", {}).get("Running") is False
+            )
+            or (
+                bool(spec.placement and spec.placement.scratch_bytes)
+                and len(data["Mounts"]) == 1
+                and data["Mounts"][0].get("Type") == "tmpfs"
+                and data["Mounts"][0].get("Destination") == "/work"
+                and data["Mounts"][0].get("RW") is True
+            ),
             not host.get("Devices"),
             host.get("LogConfig", {}).get("Type") == "none",
             host.get("ReadonlyRootfs") == (spec.security.read_only_rootfs_compatible.value is True),
+        ]
+        placement = spec.placement
+        expected_tmpfs = (
+            placement.tmpfs_options(spec.security.user_id, spec.security.group_id)
+            if placement
+            else {}
+        )
+        checks += [
+            (host.get("Tmpfs") or {}) == expected_tmpfs,
+            (host.get("CpusetCpus") or "")
+            == (",".join(map(str, placement.cpu_affinity)) if placement else ""),
         ]
         if not all(checks):
             raise RuntimeFailure("POLICY_MISMATCH", "Docker inspect differs from required policy")
@@ -289,10 +345,14 @@ class DockerCLI:
         return cpu, memory
 
     def logs(self, name: str, limit: int) -> CommandResult:
+        return self.finish_logs(name, limit, time.monotonic() + 5)
+
+    def finish_logs(self, name: str, limit: int, deadline: float) -> CommandResult:
+        """Drain an attached reader once, within the caller's existing budget."""
         if name not in self._captures:
             raise RuntimeFailure("LOGS_UNAVAILABLE", "Container start capture was not established")
         thread, captured = self._captures[name]
-        thread.join(timeout=5)
+        thread.join(timeout=max(0, deadline - time.monotonic()))
         if thread.is_alive() or not captured:
             raise RuntimeFailure("LOGS_UNAVAILABLE", "Attached stream did not finish")
         if isinstance(captured[0], Exception):

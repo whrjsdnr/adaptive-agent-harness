@@ -1,5 +1,38 @@
 # 기능 요구사항
 
+Phase 16 [실제 Agent 등록·포팅](PHASE16_REAL_AGENT.md)은 기존 Agent를 수정하지 않고
+등록·Harness·정적 Porting을 연결한다. 호환 입력과 환경·유효한 새 세션이 준비될 때만
+Live를 실행하며 실제 장비가 없는 자원 Profile은 RESOURCE_SIMULATION으로 구분한다.
+
+Phase 14 [사용자 Agent 부화·시뮬레이션 적응](PHASE14_SIMULATION_INCUBATION.md)은
+Agent·맵 계약, 기존 Generator/Porting, 처리 Collector, strict 비교, SQLite 및
+8개 TUI 명령을 통합한다. 정적·Fixture·이전 Runtime 증거를 새 사용자 Agent/맵의
+Live 성공·최적화 채택으로 승격하지 않는다. 실제 새 실행은 유효한 별도 범위를 요구한다.
+
+Phase 8B의 [통합 명세](PHASE8B_INTEGRATION.md)는 실제 실행 준비·작업별 승인·Host 예약·Receipt·기존 적응 엔진·중앙 조회를 연결한다. 소형 Agent의 이전 Container 검증과 변경된 통합 경로의 새 Docker 인수를 분리한다. 설치/연결이 준비되지 않으면 차단하며 UNKNOWN·SIMULATED를 FIT/실측/운영 채택으로 바꾸지 않는다.
+
+Phase 7J는 기존 Host FIFO·Collector·SQLite를 재사용해 단일 Host의 Harness Registry·중앙 Python 조회·Harness별 위험/신선도 집계를 추가했다. [중앙 관리 명세](PHASE7J_CENTRAL_MANAGEMENT.md)의 Mock/공유 예약·종료 미확인 보존 경계를 따른다. 실제 서버·SOC·분산 통신 검증이 아니며 Phase 6A 설치 BLOCKED/전체 INCONCLUSIVE를 유지한다.
+
+Phase 7I는 기존 Host/FIFO·보고·MockWorkflow에 선택적 SQLite 저장·재시작 복원·명시적 전달 조정을 추가했다. [영속 상태·복원 명세](PHASE7I_PERSISTENT_RECOVERY.md)의 단일 소유자/Mock 범위를 따른다. 활성 Run은 UNKNOWN과 예약을 보존하고 자동 재실행하지 않는다. Audit 체인 검사는 로컬 저장 무결성에 한하며 실제 SOC Audit 인증을 의미하지 않는다. Phase 6A 설치 BLOCKED/전체 INCONCLUSIVE를 유지한다.
+
+Phase 7H는 기존 IncubationEngine·가설/후보 계획·비교 정책을 명시적 SIMULATED 경로로 재사용하고, 선택 결과를 Phase 7G Porting/FIFO/보안 보고까지 연결했다. [Phase 7H 명세](PHASE7H_MOCK_OPTIMIZATION.md)의 예산·원본 보호·새 요청 검토를 따른다. MOCK_ACCEPTED는 실제 ACCEPTED/실행 승인이 아니며 Phase 6A 설치 BLOCKED/전체 INCONCLUSIVE를 유지한다.
+
+Phase 7G는 기존 분석·Hardware/Porting 계획·FIFO·Mock SOC·중앙 주기 수신을 하나의 호출자 구동 Mock 워크플로로 연결했다. [Phase 7G 명세](PHASE7G_MOCK_E2E.md)의 단계별 지문·고정 Fixture·가상 Clock·실패/정리 경계를 따른다. Mock 완료도 실제 실행 승인이나 VERIFIED가 아니며 Phase 6A 설치 BLOCKED/전체 INCONCLUSIVE를 유지한다.
+
+Phase 7F는 기존 SOC 보고 검증을 재사용해 가상 Clock 기반 주기 수집·로컬 Envelope/Ack/Nack·중복/누락·제한된 재전송·메모리 Audit와 Host 조회를 연결했다. [Phase 7F 명세](PHASE7F_CENTRAL_REPORTING.md)의 Mock/단일 프로세스 범위다. 보고 실패·STALE·불명 전달은 Agent 실행이나 자원 반환을 유발하지 않으며 실제 인증 통신·영속 보관은 미검증이다. Phase 6A 설치 BLOCKED/전체 INCONCLUSIVE를 유지한다.
+
+Phase 7E는 SOC Runtime Adapter Port·SecurityReport 계약·제한된 메모리 수신함과 Host FIFO 조회 연결을 구현했다. Mock/SIMULATED와 실제 관측을 구분하며 보고서가 실행 승인·보안 판정·자원 반환을 수행하지 않는다. [Phase 7E 명세](PHASE7E_SOC_REPORTS.md)의 읽기 전용/Mock 범위를 따른다. 실제 SOC 연결은 미검증이며 Phase 6A 설치 BLOCKED/전체 INCONCLUSIVE를 유지한다.
+
+Phase 7D는 기존 HostHarnessManager에 단일 호스트 FIFO·공유 자원 예약·취소·상태 전이를 추가했다. 가용량 UNKNOWN과 종료 미확인 예약을 보존하고, 승인된 handle 경계와 기존 API를 유지한다. [Phase 7D 명세](PHASE7D_HOST_FIFO.md)의 메모리/Mock 범위를 따른다. 실제 SOC/서버 실행 검증이 아니며 Phase 6A BLOCKED/INCONCLUSIVE는 유지한다.
+
+Phase 7C는 기존 Porting 연결 계획에 8종 Connection Contract·명시 binding·지문 검증·환경 차이 비교와 메모리 기반 Mock 검증을 추가했다. 인증/스키마/필수 여부의 UNKNOWN을 보존하며 Mock 성공은 실제 연결·권한·승인이 아니다. [Phase 7C 명세](PHASE7C_CONNECTIONS.md)를 따른다. Phase 6A 설치 BLOCKED/전체 INCONCLUSIVE와 기존 API·기록을 유지한다.
+
+Phase 7B는 기존 Compatibility·Harness·Candidate Planner·Porting Manager를 확장하여 Evidence/Target 지문에 결합된 정적 Hardware 후보·적응 검토·연결 계획을 제공한다. UNKNOWN·자원 부족을 보존하고 실행/권한/성능 개선을 자동 승인하지 않는다. [Phase 7B 명세](PHASE7B_HARDWARE_PLANNING.md)와 실행 검증의 구분을 따른다. Phase 6A BLOCKED/INCONCLUSIVE는 유지한다.
+
+Phase 7A는 선택적인 `AgentAnalyzer.analyze(..., include_requirement_analysis=True)`와 source-bound 공통 요구사항 보고서, Harness/Porting/Planner 조회·검토 연결을 구현했다. 정적 구문·추정·명시 선언·UNKNOWN을 구분하며 실행/필수 자원·연결 권한으로 승격하지 않는다. 기본 API/legacy JSON·소스 지문은 유지한다. [Phase 7A 명세](PHASE7A_REQUIREMENTS.md)를 따른다. Phase 6A 설치 BLOCKED/INCONCLUSIVE와 기존 기록은 유지한다.
+
+현재 개발 순서와 검증 단계는 [로컬 기능 우선 전략](LOCAL_FEATURE_FIRST.md)을 따른다. 기존 계약·Incubation/Porting 책임·승인·원본 보존 경계는 유지한다. WSL2/RAM 약 8GB에서는 단위·계약·Mock 통합을 우선하고 실제 SOC 설치·추론·동등성·서버 동시 실행/성능은 별도 인수한다. 최소 FIFO는 Phase 7D, SecurityReport·로컬 Mock 수신은 Phase 7E에서 구현했다. Phase 7F에서 caller-driven 주기 수집·In-memory Transport·중앙 Mock 수신/Audit를 추가했다. 실제 SOC/중앙 서비스·인증 통신·영속 보관은 후속이다. 설치 BLOCKED / Phase 6A INCONCLUSIVE는 유지한다.
+
 ## 1. 목적, 용어, 구현 상태
 
 기존 AI Agent를 실행할 Container Harness를 만들고 실측 결과에 따라 개선하는 플랫폼을 개발한다. 이 문서는 전체 MVP 요구사항이다. 현재 구현 범위는 공통 계약·분석·Harness 패키징, Phase 4 Docker Baseline Runner 및 Phase 5A~5B 데이터 파이프라인·실측 비교·병목 가설·계획 계약이다. Simulator는 계약·선택적 Adapter·Mock에 한정한다. Phase 5C~5D는 승인된 구조화 설정 Patch·실제 후보 실행·품질/성능 비교·제한 반복과 Porting Manager 경계를 구현했다. 사용자 Agent·목표 장비 검증, 운영 배포와 전체 MVP 인수는 미완료다. 현재 API/제한은 [후보 실행 안내](PHASE5_INCUBATION.md)를 따른다.
@@ -86,7 +119,8 @@ MVP는 단일 실행 호스트, 로컬 Agent 경로, 명시적인 실행 manifes
 ### FR-08: 최소 Scheduler
 
 - 단일 호스트 FIFO 큐와 기본 동시성 1, 구성 가능한 동시성·CPU·메모리·GPU 슬롯 예약을 제공한다.
-- 등록·조회·취소 및 `queued/running/succeeded/failed/cancelled` 상태를 관리한다. 실패·취소 후 예약을 반환한다.
+- 위 전체 MVP 목표 중 현재 Phase 7D~7J 구현은 CPU/RAM 예약과 Mock/SQLite 관리다. GPU 슬롯·실제 벤치마크 독점 실행은 후속이며 구현 완료로 간주하지 않는다.
+- 등록·조회·취소 및 `queued/running/succeeded/failed/cancelled` 상태를 관리한다. 실패·취소도 종료 확인 후에만 예약을 반환하고, 종료 미확인은 UNKNOWN과 예약을 유지한다.
 - 벤치마크는 기본적으로 독점 실행하여 동시 작업의 간섭을 막는다. 불가능한 자원 요청은 즉시 거절한다.
 - 분산 워커, 선점, 자동 스케일링, 학습 기반 배치는 제외한다. 중단 후 자동 컨테이너 재실행은 하지 않는다.
 
@@ -108,7 +142,7 @@ MVP는 단일 실행 호스트, 로컬 Agent 경로, 명시적인 실행 manifes
 
 - 원본·후보·Harness·목표·실행 호스트·벤치마크·이미지·산출물을 ID와 해시로 연결한다.
 - 동일한 기록을 다른 실행에서 덮어쓰지 않는다. 보고서에서 실측, 추정, 모의, 미검증을 구별한다.
-- 저장은 로컬 파일 기반으로 시작하고, JSON 버전 계약과 원자적 쓰기를 사용한다. SQLite·서비스 DB는 후속 필요에 따라 검토한다.
+- 저장은 로컬 파일 기반으로 시작하고, JSON 버전 계약과 원자적 쓰기를 사용한다. Phase 7I~7J는 단일 소유자의 SQLite Mock 상태·보고·복원을 추가했다. 실제 실행 복구·서비스 DB는 후속 인수 범위다.
 
 ## 4. 비기능 요구사항
 

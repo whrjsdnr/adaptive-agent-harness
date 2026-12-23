@@ -52,7 +52,35 @@ def evaluate(
         ),
         ("memory_peak", None, "bytes", "UNKNOWN: kernel lifetime peak is not collected"),
     )
+    if record.cpu_seconds_observed is not None or record.memory_peak_bytes_observed is not None:
+        values += (
+            (
+                "cpu_time_observed",
+                record.cpu_seconds_observed,
+                "s",
+                "Engine cumulative CPU observation; lower bound, not final total",
+            ),
+            (
+                "memory_peak_observed",
+                record.memory_peak_bytes_observed,
+                "bytes",
+                "Engine memory max_usage observation; unavailable on some cgroups",
+            ),
+        )
     functional = FunctionalValidation()
+    if record.execution_started and record.termination_confirmed:
+        values += (
+            (
+                "process_error_indicator",
+                float(
+                    record.exit_code.value != 0
+                    or record.timed_out
+                    or record.oom_killed.value is True
+                ),
+                "ratio",
+                "Terminal Docker state; mean across comparable runs is process error rate, not functional quality",
+            ),
+        )
     if (
         plan.expected_stdout is not None
         and record.execution_started
@@ -97,7 +125,16 @@ def evaluate(
         host=host,
         target=target,
         conditions=ExperimentConditions(
-            environment_sha256=content_hash(record.daemon_identity)
+            environment_sha256=content_hash(
+                {
+                    "method": "docker-telemetry-observed:v2",
+                    "daemon": record.daemon_identity,
+                    "base_image": spec.image.reference,
+                    "python": spec.image.python_version.model_dump(mode="json"),
+                    "installation": spec.installation.model_dump(mode="json"),
+                    "platform": spec.container_platform.value,
+                }
+            )
             if record.daemon_identity and not spec.environment_references
             else None,
             data_preparation_run_id=data_binding.delivery_metrics.run_id if data_binding else None,
@@ -109,7 +146,8 @@ def evaluate(
             if data_binding
             else {},
             input_sha256=plan.input_sha256,
-            evaluator_sha256=content_hash(
+            evaluator_sha256=plan.evaluator_sha256
+            or content_hash(
                 {"validator": "exact-stdout-v1", "expected_stdout": plan.expected_stdout}
             ),
             seed=plan.seed,

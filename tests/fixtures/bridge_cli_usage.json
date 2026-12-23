@@ -1,0 +1,9 @@
+{
+  "argv": [
+    "/opt/ros/jazzy/lib/ros_gz_bridge/parameter_bridge",
+    "--help"
+  ],
+  "exit_code": 255,
+  "stdout": "Bridge a collection of ROS2 and Gazebo Transport topics and services.\n\n  parameter_bridge [<topic@ROS2_type@Ign_type> ..]  [<service@ROS2_srv_type[@Ign_req_type@Ign_rep_type]> ..]\n\nTopics: The first @ symbol delimits the topic name from the message types.\nFollowing the first @ symbol is the ROS message type.\nThe ROS message type is followed by an @, [, or ] symbol where\n    @  == a bidirectional bridge, \n    [  == a bridge from Gazebo to ROS,\n    ]  == a bridge from ROS to Gazebo.\nFollowing the direction symbol is the Gazebo Transport message type.\n\nServices: The first @ symbol delimits the service name from the types.\nFollowing the first @ symbol is the ROS service type.\nOptionally, you can include the Gazebo request and response type\nseparated by the @ symbol.\nIt is only supported to expose Gazebo services as ROS services, i.e.\nthe ROS service will forward request to the Gazebo service and then forward\nthe response back to the ROS client.\n\nA bidirectional bridge example:\n    parameter_bridge /chatter@std_msgs/String@gz.msgs.StringMsg\n\nA bridge from Gazebo to ROS example:\n    parameter_bridge /chatter@std_msgs/String[gz.msgs.StringMsg\n\nA bridge from ROS to Gazebo example:\n    parameter_bridge /chatter@std_msgs/String]gz.msgs.StringMsg\nA service bridge:\n    parameter_bridge /world/default/control@ros_gz_interfaces/srv/ControlWorld\nOr equivalently:\n    parameter_bridge /world/default/control@ros_gz_interfaces/srv/ControlWorld@gz.msgs.WorldControl@gz.msgs.Boolean\n\n",
+  "stderr": "[WARN] [1793153227.804880605] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.\n[WARN] [1793153227.804978398] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.\n"
+}

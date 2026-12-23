@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event, Thread
 from typing import Protocol
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from adaptive_agent_harness.benchmark.baseline import evaluate
 from adaptive_agent_harness.contracts import (
@@ -60,6 +60,13 @@ class Runtime(Protocol):
 
 class ResultStore(Protocol):
     def save(self, result: BaselineResult) -> Path: ...
+
+
+class ExecutionLifecycle(Protocol):
+    """Injected host coordination, never an execution authorization."""
+
+    def before_start(self, name: str) -> None: ...
+    def started(self, name: str) -> None: ...
 
 
 def integrate(
@@ -145,8 +152,11 @@ def integrate(
 
 
 class BaselineRunner:
-    def __init__(self, runtime: Runtime, store: ResultStore):
+    def __init__(
+        self, runtime: Runtime, store: ResultStore, *, lifecycle: ExecutionLifecycle | None = None
+    ):
         self.runtime, self.store = runtime, store
+        self.lifecycle = lifecycle
 
     def run(
         self,
@@ -159,9 +169,16 @@ class BaselineRunner:
         plan: BaselinePlan,
         bindings: dict[str, str] | None = None,
         max_total_seconds: float | None = None,
+        run_id: UUID | None = None,
     ) -> tuple[BaselineResult, ...]:
         approval = ExecutionApproval.model_validate_json(approval.model_dump_json())
         plan = BaselinePlan.model_validate_json(plan.model_dump_json())
+        if (plan.measurement_repetition is not None or plan.measurement_warmup) and (
+            plan.repetitions != 1 or plan.warmups != 0
+        ):
+            raise ValueError("MEASUREMENT_SLOT_REQUIRES_SINGLE_EXECUTION")
+        if run_id is not None and (plan.repetitions != 1 or plan.warmups != 0):
+            raise ValueError("Explicit run ID requires exactly one non-warmup execution")
         if max_total_seconds is not None and not 0 < max_total_seconds <= 86400:
             raise ValueError("Run budget must be positive and at most one day")
         deadline = time.monotonic() + max_total_seconds if max_total_seconds is not None else None
@@ -182,8 +199,8 @@ class BaselineRunner:
             for index in range(plan.warmups + plan.repetitions):
                 if deadline is not None and time.monotonic() >= deadline:
                     break
-                record = self._execute(root, spec, approval, plan, environment, deadline)
-                warmup = index < plan.warmups
+                record = self._execute(root, spec, approval, plan, environment, deadline, run_id)
+                warmup = plan.measurement_warmup or index < plan.warmups
                 benchmark = evaluate(
                     record,
                     spec,
@@ -191,7 +208,8 @@ class BaselineRunner:
                     host,
                     target,
                     plan,
-                    index + 1 if warmup else index - plan.warmups + 1,
+                    plan.measurement_repetition
+                    or (index + 1 if warmup else index - plan.warmups + 1),
                     warmup,
                     data_binding,
                 )
@@ -216,8 +234,9 @@ class BaselineRunner:
         plan: BaselinePlan,
         environment: dict[str, str],
         experiment_deadline: float | None = None,
+        run_id: UUID | None = None,
     ) -> RuntimeRecord:
-        run_id = uuid4()
+        run_id = run_id or uuid4()
         name, tag = f"aah-{run_id}", f"adaptive-baseline:{run_id}"
         data = dict(
             run_id=run_id,
@@ -245,7 +264,20 @@ class BaselineRunner:
                     if not done.is_set():
                         cpu.append(c)
                         memory.append(m)
-                except (RuntimeFailure, ValueError, KeyError) as exc:
+                    # Optional protocol extension must be a concrete adapter method,
+                    # not a dynamic Mock/__getattr__ fabrication on legacy runtimes.
+                    measure = getattr(type(self.runtime), "measure", None)
+                    if measure is not None:
+                        observed_cpu, observed_peak = measure(self.runtime, name)
+                        if observed_cpu is not None:
+                            data["cpu_seconds_observed"] = max(
+                                data.get("cpu_seconds_observed", 0), observed_cpu
+                            )
+                        if observed_peak is not None:
+                            data["memory_peak_bytes_observed"] = max(
+                                data.get("memory_peak_bytes_observed", 0), observed_peak
+                            )
+                except (RuntimeFailure, ValueError, KeyError, TypeError) as exc:
                     if len(telemetry_errors) < 10:
                         telemetry_errors.append(redact(str(exc)))
                 done.wait(0.2)
@@ -300,9 +332,16 @@ class BaselineRunner:
                 if timeout <= 0:
                     raise RuntimeFailure("EXPERIMENT_BUDGET_EXHAUSTED", "No time remains for start")
             deadline = time.monotonic() + timeout
+            if self.lifecycle is not None:
+                self.lifecycle.before_start(name)
             self.runtime.start(name, timeout, plan.log_limit_bytes)
             started = True
             data["execution_started"] = True
+            if self.lifecycle is not None:
+                self.lifecycle.started(name)
+            state = self.runtime.inspect(name)["State"]
+            if type(state.get("Pid")) is int and state["Pid"] > 0:
+                data["host_pid"] = state["Pid"]
             worker = Thread(target=sample)
             worker.start()
             try:
@@ -326,6 +365,11 @@ class BaselineRunner:
                     if state.get("Running"):
                         self.runtime.stop(name)
                         state = self.runtime.inspect(name)["State"]
+                    data["termination_confirmed"] = (
+                        state.get("Running") is False
+                        and state.get("Status") in ("exited", "dead")
+                        and type(state.get("ExitCode")) is int
+                    )
                     for key, source in (
                         ("exit_code", "ExitCode"),
                         ("oom_killed", "OOMKilled"),

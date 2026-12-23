@@ -2,7 +2,7 @@
 
 from enum import StrEnum
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from pydantic import Field, JsonValue, StrictBool
 
@@ -19,6 +19,7 @@ class SimulatorOperation(StrEnum):
     OBSERVE = "observe"
     SEND_ACTION = "send_action"
     GET_STATUS = "get_status"
+    LOAD_WORLD = "load_world"
 
 
 class SimulatorRequirement(Contract):
@@ -50,6 +51,18 @@ class SimulatorResponse(Contract):
     evidence: EvidenceKind = EvidenceKind.UNVERIFIED
     error_code: Text | None = None
     payload: dict[Text, JsonValue] = Field(default_factory=dict, max_length=128)
+
+
+class SimulationSession(Contract):
+    """Porting-owned future session metadata, never permission to start a simulator."""
+
+    session_id: UUID = Field(default_factory=uuid4)
+    adapter_capability: SimulatorCapability
+    simulation_time_seconds: float | None = Field(default=None, ge=0)
+    topic_schemas: dict[Text, DataSchema] = Field(default_factory=dict, max_length=64)
+    connection_state: Literal["UNKNOWN", "PLANNED", "CONNECTED", "CLOSED", "ERROR"] = "UNKNOWN"
+    provenance_sha256: SHA256 | None = None
+    execution_authorized: Literal[False] = False
 
 
 def assess_simulator(

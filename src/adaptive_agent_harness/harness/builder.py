@@ -15,7 +15,7 @@ from adaptive_agent_harness.contracts.harness import (
     ContainerPackageManifest,
     InstallationMode,
     PackageFile,
-    reject_credentials,
+    reject_packaging_content,
 )
 from adaptive_agent_harness.data.local import PreparedData, copy_verified, regular_file
 
@@ -52,7 +52,36 @@ class ContainerHarnessBuilder:
         output_root: str | Path,
         package_name: str | None = None,
         prepared_data: PreparedData | None = None,
+        support_files: dict[str, bytes] | None = None,
     ) -> ContainerPackage:
+        files, manifest = self.render(
+            specification,
+            agent,
+            target,
+            host,
+            prepared_data=prepared_data,
+            support_files=support_files,
+        )
+        directory = write_package(
+            Path(output_root).absolute(),
+            package_name
+            if package_name is not None
+            else "harness-" + str(specification.harness_id),
+            files,
+            private=prepared_data is not None,
+        )
+        return ContainerPackage(directory=directory, manifest=manifest)
+
+    def render(
+        self,
+        specification: ContainerHarnessSpecification,
+        agent: AgentProfile,
+        target: TargetProfile,
+        host: HostProfile,
+        *,
+        prepared_data: PreparedData | None = None,
+        support_files: dict[str, bytes] | None = None,
+    ) -> tuple[dict[str, tuple[bytes, int]], ContainerPackageManifest]:
         spec = ContainerHarnessSpecification.model_validate_json(specification.model_dump_json())
         for name, profile in (("agent", agent), ("target", target), ("host", host)):
             if spec.input_fingerprints[name] != content_hash(profile.model_dump(mode="json")):
@@ -70,6 +99,14 @@ class ContainerHarnessBuilder:
             ):
                 raise HarnessError("UNSAFE_MOUNT", "Writable mount exposes original Agent source")
         files: dict[str, tuple[bytes, int]] = {}
+        support_files = support_files or {}
+        if set(support_files) != set(spec.support_files) or any(
+            hashlib.sha256(data).hexdigest() != spec.support_files[name]
+            for name, data in support_files.items()
+        ):
+            raise HarnessError("SUPPORT_VERSION_MISMATCH", "Reviewed Harness support files differ")
+        for name, data in support_files.items():
+            files["harness/" + name] = (data, 0o444)
         binding = (
             DataPipelineBinding.model_validate_json(prepared_data.binding.model_dump_json())
             if prepared_data
@@ -103,61 +140,13 @@ class ContainerHarnessBuilder:
                 raise HarnessError(
                     "PACKAGE_LIMIT", "Source payload exceeds configured package size limit"
                 )
-        dockerfile = [
-            f"FROM {spec.image.reference}",
-            f"LABEL org.adaptive-harness.id={json.dumps(str(spec.harness_id))}",
-        ]
-        if spec.source_files:
-            dockerfile.append(
-                f"COPY --chown={spec.security.user_id}:{spec.security.group_id} "
-                '["agent/", "/opt/agent/"]'
-            )
-        data_instructions = []
-        if binding is not None:
-            data_instructions.append("USER 0:0")
-            for command in (
-                ("test", "!", "-L", "/opt"),
-                ("mkdir", "-p", "/opt/data"),
-                ("test", "!", "-L", "/opt/data"),
-                ("chown", "0:0", "/opt", "/opt/data"),
-                ("chmod", "0755", "/opt"),
-                ("chmod", "0555", "/opt/data"),
-            ):
-                data_instructions.append("RUN " + json.dumps(command))
-            data_instructions.append(
-                "COPY --chown=0:0 "
-                + json.dumps(
-                    [
-                        "data/input." + binding.replay.format.value.lower(),
-                        binding.specification.container_path,
-                    ]
-                )
-            )
-            if binding.specification.delivery == "ENV_PATH":
-                data_instructions.append(
-                    "ENV "
-                    + binding.specification.environment_name
-                    + "="
-                    + binding.specification.container_path
-                )
         installer = spec.installation
-        if installer.mode in (InstallationMode.REQUIREMENTS, InstallationMode.PROJECT):
-            argv = [installer.python_executable, "-m", "pip", "install", "--no-cache-dir"]
-            if installer.mode == InstallationMode.REQUIREMENTS:
-                argv += ["--requirement", "/opt/agent/" + installer.requirements_file]
-            else:
-                argv += ["/opt/agent"]
-            dockerfile.append("RUN " + json.dumps(argv))
-        dockerfile.extend(data_instructions)
-        if spec.working_directory.value is not None:
-            dockerfile.append("WORKDIR " + spec.working_directory.value)
-        dockerfile.extend(
-            [
-                f"USER {spec.security.user_id}:{spec.security.group_id}",
-                "ENTRYPOINT " + json.dumps(list(spec.argv)),
-                "CMD []",
-            ]
-        )
+        if installer.resolved_requirements:
+            files["dependency-lock.txt"] = (
+                ("\n".join(installer.resolved_requirements) + "\n").encode(),
+                0o644,
+            )
+        dockerfile_bytes = render_dockerfile(spec, binding)
         service = {
             "build": {"context": ".", "dockerfile": "Dockerfile"},
             "image": "adaptive-harness:" + str(spec.harness_id),
@@ -183,6 +172,12 @@ class ContainerHarnessBuilder:
                 service["cpus"] = spec.resource_limits.cpu_cores
             if spec.resource_limits.ram_bytes is not None:
                 service["mem_limit"] = spec.resource_limits.ram_bytes
+        if spec.placement is not None:
+            if spec.placement.cpu_affinity:
+                service["cpuset"] = ",".join(map(str, spec.placement.cpu_affinity))
+            tmpfs = spec.placement.tmpfs_options(spec.security.user_id, spec.security.group_id)
+            if tmpfs:
+                service["tmpfs"] = [path + ":" + options for path, options in tmpfs.items()]
         if spec.environment_references:
             service["environment"] = {
                 name: "${" + name + "?Provide externally or remove this binding}"
@@ -250,13 +245,15 @@ Rollback: stop/remove the trial containers and retain the original Agent and pri
 """
         files.update(
             {
-                "Dockerfile": (("\n".join(dockerfile) + "\n").encode(), 0o644),
+                "Dockerfile": (dockerfile_bytes, 0o644),
                 "compose.yaml": (canonical_json({"services": {"agent": service}}), 0o644),
                 "harness.yaml": (canonical_json(spec.model_dump(mode="json")), 0o644),
                 ".env.example": (template.encode(), 0o644),
                 ".dockerignore": (
                     b"**\n!Dockerfile\n!agent/\n!agent/**\n"
-                    + (b"!data/\n!data/**\n" if binding else b""),
+                    + (b"!data/\n!data/**\n" if binding else b"")
+                    + (b"!dependency-lock.txt\n" if installer.resolved_requirements else b"")
+                    + (b"!harness/\n!harness/**\n" if support_files else b""),
                     0o644,
                 ),
                 "README.md": (readme.encode(), 0o644),
@@ -297,21 +294,16 @@ Rollback: stop/remove the trial containers and retain the original Agent and pri
         )
         files["manifest.json"] = (canonical_json(manifest.model_dump(mode="json")), 0o644)
         self._check_payload(files)
-        output = Path(output_root).absolute()
-        directory = write_package(
-            output,
-            package_name if package_name is not None else "harness-" + str(spec.harness_id),
-            files,
-            private=binding is not None,
-        )
-        return ContainerPackage(directory=directory, manifest=manifest)
+        return files, manifest
 
     def _check_payload(self, files: dict[str, tuple[bytes, int]]) -> None:
+        if any(len(data) > self.max_file_bytes for data, _ in files.values()):
+            raise HarnessError("PACKAGE_LIMIT", "Generated file exceeds configured size limit")
         if sum(len(data) for data, _ in files.values()) > self.max_total_bytes:
             raise HarnessError("PACKAGE_LIMIT", "Generated package exceeds configured size limit")
-        for data, _ in files.values():
+        for path, (data, _) in files.items():
             try:
-                reject_credentials(data.decode("utf-8", errors="replace"))
+                reject_packaging_content(path, data)
             except ValueError:
                 raise HarnessError(
                     "SENSITIVE_CONTENT", "Suspected credential content blocks packaging"
@@ -349,6 +341,21 @@ Rollback: stop/remove the trial containers and retain the original Agent and pri
         if hashlib.sha256(data).hexdigest() != manifest.specification_sha256:
             raise HarnessError("PACKAGE_INTEGRITY", "Harness specification checksum mismatch")
         spec = ContainerHarnessSpecification.model_validate_json(data)
+        for name, expected in spec.support_files.items():
+            payload, mode = read_regular(root, "harness/" + name, self.max_file_bytes)
+            if hashlib.sha256(payload).hexdigest() != expected or mode != 0o444:
+                raise HarnessError("SUPPORT_VERSION_MISMATCH", "Harness support file changed")
+        support_paths = {
+            entry.path for entry in manifest.files if entry.path.startswith("harness/")
+        }
+        if support_paths != {"harness/" + name for name in spec.support_files}:
+            raise HarnessError("SUPPORT_VERSION_MISMATCH", "Unreviewed Harness support file")
+        if spec.installation.resolved_requirements:
+            payload, _ = read_regular(root, "dependency-lock.txt", self.max_file_bytes)
+            if payload != ("\n".join(spec.installation.resolved_requirements) + "\n").encode():
+                raise HarnessError(
+                    "DEPENDENCY_VERSION_MISMATCH", "Resolved dependency lock changed"
+                )
         binding = self.data_binding(root, spec)
         if binding is not None:
             entries = {entry.path: entry for entry in manifest.files}
@@ -394,3 +401,88 @@ Rollback: stop/remove the trial containers and retain the original Agent and pri
             binding = DataPipelineBinding.model_validate_json(data)
         check_data(spec, binding)
         return binding
+
+
+def render_dockerfile(
+    spec: ContainerHarnessSpecification, binding: DataPipelineBinding | None = None
+) -> bytes:
+    support_files = spec.support_files
+    dockerfile = [f"FROM {spec.image.reference}"]
+    if support_files:
+        dockerfile.append('COPY --chown=0:0 ["harness/", "/opt/harness/"]')
+    if spec.source_files:
+        dockerfile.append(
+            f"COPY --chown={spec.security.user_id}:{spec.security.group_id} "
+            '["agent/", "/opt/agent/"]'
+        )
+    data_instructions = []
+    if binding is not None:
+        data_instructions.append("USER 0:0")
+        for command in (
+            ("test", "!", "-L", "/opt"),
+            ("mkdir", "-p", "/opt/data"),
+            ("test", "!", "-L", "/opt/data"),
+            ("chown", "0:0", "/opt", "/opt/data"),
+            ("chmod", "0755", "/opt"),
+            ("chmod", "0555", "/opt/data"),
+        ):
+            data_instructions.append("RUN " + json.dumps(command))
+        data_instructions.append(
+            "COPY --chown=0:0 "
+            + json.dumps(
+                [
+                    "data/input." + binding.replay.format.value.lower(),
+                    binding.specification.container_path,
+                ]
+            )
+        )
+        if binding.specification.delivery == "ENV_PATH":
+            data_instructions.append(
+                "ENV "
+                + binding.specification.environment_name
+                + "="
+                + binding.specification.container_path
+            )
+    installer = spec.installation
+    if installer.resolved_requirements:
+        dockerfile.append(
+            "COPY " + json.dumps(["dependency-lock.txt", "/opt/harness/dependency-lock.txt"])
+        )
+        dockerfile.append(
+            "RUN "
+            + json.dumps(
+                [
+                    installer.python_executable,
+                    "-m",
+                    "pip",
+                    "install",
+                    "--no-cache-dir",
+                    "--only-binary=:all:",
+                    "--no-deps",
+                    "--requirement",
+                    "/opt/harness/dependency-lock.txt",
+                ]
+            )
+        )
+    if installer.mode in (InstallationMode.REQUIREMENTS, InstallationMode.PROJECT):
+        argv = [installer.python_executable, "-m", "pip", "install", "--no-cache-dir"]
+        if installer.resolved_requirements:
+            argv += ["--no-deps", "--no-build-isolation"]
+        if installer.mode == InstallationMode.REQUIREMENTS:
+            argv += ["--requirement", "/opt/agent/" + installer.requirements_file]
+        else:
+            argv += ["/opt/agent"]
+        dockerfile.append("RUN " + json.dumps(argv))
+    dockerfile.extend(data_instructions)
+    # Keep identity metadata after dependency layers so resource-only candidates reuse them.
+    dockerfile.append(f"LABEL org.adaptive-harness.id={json.dumps(str(spec.harness_id))}")
+    if spec.working_directory.value is not None:
+        dockerfile.append("WORKDIR " + spec.working_directory.value)
+    dockerfile.extend(
+        [
+            f"USER {spec.security.user_id}:{spec.security.group_id}",
+            "ENTRYPOINT " + json.dumps(list(spec.argv)),
+            "CMD []",
+        ]
+    )
+    return ("\n".join(dockerfile) + "\n").encode()

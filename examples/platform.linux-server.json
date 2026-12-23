@@ -1,0 +1,9 @@
+{
+  "deployment": "LINUX_SERVER",
+  "capacity": {
+    "cpu_cores": 2.0,
+    "ram_bytes": 1073741824
+  },
+  "max_concurrent": 2,
+  "require_separate_user_namespace": true
+}

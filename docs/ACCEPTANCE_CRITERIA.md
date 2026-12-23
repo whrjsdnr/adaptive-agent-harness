@@ -1,5 +1,99 @@
 # 검증 및 완료 기준
 
+Phase18 [최종 통합 인수](PHASE18_FINAL_ACCEPTANCE.md)는 x86 핵심 인수와 ARM64 포팅을 독립 판정한다.
+현재 코드의 오프라인 계약, 고정된 과거 Camera/Benchmark 증거, 새 Revision의 Runtime/Stop Live를
+구분하며 이전 VERIFIED를 새 코드의 실행 성공으로 승계하지 않는다. 새 실제 실행에는 정확 SHA와
+유효한 신규 DEV_TEST 세션이 필요하다. 미제공 드론 사양·최소 요구량은 UNKNOWN을 유지한다.
+
+
+Phase 16 [실제 소스 인수](PHASE16_REAL_AGENT.md)는 원본 등록·정적 패키지 binding,
+실제 사용자 Agent Simulation, 환경/아키텍처와 물리 장치 실행을 분리한다. 의미가 다른
+입력·미설치 의존성·종료된 Fixture 세션은 Live 검증으로 승격하지 않는다.
+
+Phase 15 [독립 인수 경계](PHASE15_USER_ONBOARDING.md)를 따른다. 등록·하드웨어 선언
+검증·Harness 정적 생성/탑재·맵 검사·사용자 Live·포팅·TUI를 각각 판정한다.
+실제 사용자 입력/장치가 없는 Live는 NOT_TESTED/UNKNOWN이다. 선택하지 않은
+Benchmark를 강제하지 않고, 비교 근거 없는 적응은 채택하지 않는다.
+
+Phase 14의 [독립 판정 경계](PHASE14_SIMULATION_INCUBATION.md)를 따른다. 사용자
+맵/Agent 연결, Simulation E2E, Benchmark, Adaptation, Porting, TUI를 각각 판정한다.
+Fixture/default·Mock·정적 검증과 사용자 Live를 구분하고, 실제 새 증거가 없는
+항목은 VERIFIED로 표시하지 않는다. 최종 CPU/수명 메모리 UNKNOWN이면 strict HOLD,
+Phase 6A BLOCKED/INCONCLUSIVE는 별도로 유지한다.
+
+## 현재 우선순위 — Personal 실사용 (2026-10-19)
+
+현재 개발환경은 **WSL2 · RAM 16GB · GPU 없음**이라는 사용자 제공 정보다.
+16GB를 WSL/Docker의 현재 가용 RAM이나 실행 예약량으로 간주하지 않는다.
+실행 전 기존 Host Probe와 cgroup/가용량 검사를 다시 적용한다.
+
+개인용 경로는 기존 Analyzer → Generator/Porting → Incubation → Host FIFO/Runtime →
+SQLite/CLI를 재사용한다. [Personal Quickstart](PERSONAL_QUICKSTART.md)를 현재 작업 순서로
+따르며 아래의 과거 단계별 계획·실측 기록은 역사적 근거로 보존한다.
+
+1. 확보한 Hatchling Backend Wheel 5개의 크기·해시를 재사용하고 **재다운로드하지 않는다**.
+2. 제품 Wheel 한 개의 오프라인 빌드와 깨끗한 CLI 설치를 최소 자원으로 계획한다.
+   빌드·설치는 별도 승인 대상이며 빌드 환경과 사용자 기존 환경을 분리한다.
+3. CLI 분석·Harness 생성·Porting 계획·승인 검토·SQLite 조회를 연결한다.
+4. 새 승인 후 경량 CPU Agent의 Baseline과 제한된 후보를 실제 실행·비교한다.
+   실제 측정 부족은 HOLD이며 운영 Harness 자동 교체는 하지 않는다.
+
+SOC 대형 설치·모델 추론, 서버 부하·다중 Harness 장시간 실행, 서버급 심층 User Namespace
+검증, 전체 대규모 회귀는 **DEFERRED_SERVER_VALIDATION**으로 관리한다. 관련 코드·계약·
+테스트는 삭제하거나 skip 정책으로 비활성화하지 않는다. 변경 경계의 승인·해시·경로·격리·
+예약·복구 테스트는 로컬에서도 필수다.
+
+서버 검증 연기는 개인 실행의 격리 면제가 아니다. 기본 separate-user-namespace 요구는
+유지한다. 기존 제한적 Trial 경로는 플랫폼·Runtime·Target 정책과 정확한 입력/구현 해시,
+실행 횟수·만료·자원·정리 범위가 일치하는 **새 승인**에서만 검토한다. 지원되지 않는
+예외를 만들거나 기존 승인을 재사용하지 않는다. 조건 미충족 시 개인 실행도 BLOCKED다.
+
+Phase 8C는 [실측 최적화 준비 명세](PHASE8C_INCUBATION.md)를 따른다. 기존 Host/FIFO/Runner/Incubation/Evaluator를 재사용하며 새 고정 작업 Baseline 승인 후 실측 근거로 후보를 계획한다. Baseline과 후보는 별도 정확한 SHA 승인 대상이며, 현재 새 실행은 0회다. CPU 최종량·수명 RAM peak가 UNKNOWN이면 strict 평가 HOLD를 유지한다. Phase 6A BLOCKED/INCONCLUSIVE와 기존 기록을 보존한다.
+
+Phase 8B 인수는 [통합 구현·검증 표](PHASE8B_INTEGRATION.md)를 기준으로 IMPLEMENTED와 LOCALLY_VERIFIED, BLOCKED, NOT_TESTED를 분리한다. 새 Docker 경로는 정확한 검토 SHA 승인 후 실제 Receipt·종료·반환·원본 보존을 확인해야 한다. 기존 8A 6건이나 오프라인 장애 주입 테스트를 8B 전체 운영 인수로 간주하지 않는다.
+
+Phase 7K는 [종합 검토 보고서](PHASE7K_ARCHITECTURE_REVIEW.md)의 재현 결함 수정·보안/상태 회귀·테스트 시간과 서버 준비 항목을 기준으로 한다. 로컬 검토 통과는 실제 SOC/서버 인수가 아니다. Phase 6A 설치 BLOCKED/전체 INCONCLUSIVE와 과거 실행 기록을 유지한다.
+
+Phase 7J는 기존 Host FIFO·Collector·SQLite를 재사용해 단일 Host의 Harness Registry·중앙 Python 조회·Harness별 위험/신선도 집계를 추가했다. [중앙 관리 명세](PHASE7J_CENTRAL_MANAGEMENT.md)의 Mock/공유 예약·종료 미확인 보존 경계를 따른다. 실제 서버·SOC·분산 통신 검증이 아니며 Phase 6A 설치 BLOCKED/전체 INCONCLUSIVE를 유지한다.
+
+Phase 7I는 기존 Host/FIFO·보고·MockWorkflow에 선택적 SQLite 저장·재시작 복원·명시적 전달 조정을 추가했다. [영속 상태·복원 명세](PHASE7I_PERSISTENT_RECOVERY.md)의 단일 소유자/Mock 범위를 따른다. 활성 Run은 UNKNOWN과 예약을 보존하고 자동 재실행하지 않는다. Audit 체인 검사는 로컬 저장 무결성에 한하며 실제 SOC Audit 인증을 의미하지 않는다. Phase 6A 설치 BLOCKED/전체 INCONCLUSIVE를 유지한다.
+
+Phase 7H는 기존 IncubationEngine·가설/후보 계획·비교 정책을 명시적 SIMULATED 경로로 재사용하고, 선택 결과를 Phase 7G Porting/FIFO/보안 보고까지 연결했다. [Phase 7H 명세](PHASE7H_MOCK_OPTIMIZATION.md)의 예산·원본 보호·새 요청 검토를 따른다. MOCK_ACCEPTED는 실제 ACCEPTED/실행 승인이 아니며 Phase 6A 설치 BLOCKED/전체 INCONCLUSIVE를 유지한다.
+
+Phase 7G는 기존 분석·Hardware/Porting 계획·FIFO·Mock SOC·중앙 주기 수신을 하나의 호출자 구동 Mock 워크플로로 연결했다. [Phase 7G 명세](PHASE7G_MOCK_E2E.md)의 단계별 지문·고정 Fixture·가상 Clock·실패/정리 경계를 따른다. Mock 완료도 실제 실행 승인이나 VERIFIED가 아니며 Phase 6A 설치 BLOCKED/전체 INCONCLUSIVE를 유지한다.
+
+Phase 7F는 기존 SOC 보고 검증을 재사용해 가상 Clock 기반 주기 수집·로컬 Envelope/Ack/Nack·중복/누락·제한된 재전송·메모리 Audit와 Host 조회를 연결했다. [Phase 7F 명세](PHASE7F_CENTRAL_REPORTING.md)의 Mock/단일 프로세스 범위다. 보고 실패·STALE·불명 전달은 Agent 실행이나 자원 반환을 유발하지 않으며 실제 인증 통신·영속 보관은 미검증이다. Phase 6A 설치 BLOCKED/전체 INCONCLUSIVE를 유지한다.
+
+Phase 7E는 SOC Runtime Adapter Port·SecurityReport 계약·제한된 메모리 수신함과 Host FIFO 조회 연결을 구현했다. Mock/SIMULATED와 실제 관측을 구분하며 보고서가 실행 승인·보안 판정·자원 반환을 수행하지 않는다. [Phase 7E 명세](PHASE7E_SOC_REPORTS.md)의 읽기 전용/Mock 범위를 따른다. 실제 SOC 연결은 미검증이며 Phase 6A 설치 BLOCKED/전체 INCONCLUSIVE를 유지한다.
+
+Phase 7D는 기존 HostHarnessManager에 단일 호스트 FIFO·공유 자원 예약·취소·상태 전이를 추가했다. 가용량 UNKNOWN과 종료 미확인 예약을 보존하고, 승인된 handle 경계와 기존 API를 유지한다. [Phase 7D 명세](PHASE7D_HOST_FIFO.md)의 메모리/Mock 범위를 따른다. 실제 SOC/서버 실행 검증이 아니며 Phase 6A BLOCKED/INCONCLUSIVE는 유지한다.
+
+Phase 7C는 기존 Porting 연결 계획에 8종 Connection Contract·명시 binding·지문 검증·환경 차이 비교와 메모리 기반 Mock 검증을 추가했다. 인증/스키마/필수 여부의 UNKNOWN을 보존하며 Mock 성공은 실제 연결·권한·승인이 아니다. [Phase 7C 명세](PHASE7C_CONNECTIONS.md)를 따른다. Phase 6A 설치 BLOCKED/전체 INCONCLUSIVE와 기존 API·기록을 유지한다.
+
+Phase 7B는 기존 Compatibility·Harness·Candidate Planner·Porting Manager를 확장하여 Evidence/Target 지문에 결합된 정적 Hardware 후보·적응 검토·연결 계획을 제공한다. UNKNOWN·자원 부족을 보존하고 실행/권한/성능 개선을 자동 승인하지 않는다. [Phase 7B 명세](PHASE7B_HARDWARE_PLANNING.md)와 실행 검증의 구분을 따른다. Phase 6A BLOCKED/INCONCLUSIVE는 유지한다.
+
+Phase 7A는 선택적인 `AgentAnalyzer.analyze(..., include_requirement_analysis=True)`와 source-bound 공통 요구사항 보고서, Harness/Porting/Planner 조회·검토 연결을 구현했다. 정적 구문·추정·명시 선언·UNKNOWN을 구분하며 실행/필수 자원·연결 권한으로 승격하지 않는다. 기본 API/legacy JSON·소스 지문은 유지한다. [Phase 7A 명세](PHASE7A_REQUIREMENTS.md)를 따른다. Phase 6A 설치 BLOCKED/INCONCLUSIVE와 기존 기록은 유지한다.
+
+## 현재 적용 기준: 로컬 기능 완료와 실제 통합 인수 분리
+
+현재 개발 우선순위와 상태는 [로컬 개발 전략](LOCAL_FEATURE_FIRST.md)을 따른다. WSL2/RAM 16GB/GPU 없음의 사용자 환경에서 변경 모듈·계약·오프라인 통합으로 구현을 검증하고, 대규모 실제 설치·추론·부하 검증은 서버 통합 단계로 분리한다. 아래의 기존 실제 실행 인수 기준을 삭제하거나 완화한 것이 아니다.
+
+| 판정 대상 | 필요한 증거 | 이를 대신할 수 없는 증거 |
+| --- | --- | --- |
+| 로컬 기능 변경 완료 | 변경 모듈의 정상/실패·복구 테스트, Pydantic/Mock 통합, 승인·해시·권한·경로·예산 gate 회귀, Ruff lint/format·diff 검사, 구현/미구현/미검증 목록 | 문서에 계획만 기재, 테스트 0건, 필수 실패/skip 은폐 |
+| 작은 Sandbox/설치 Fixture | 명시적 opt-in, 정확한 승인 입력/명령/예산, 실제 격리·제한·정리 Receipt | 단위 fake의 제한값·가상 결과 또는 이전 다른 Fixture 결과 |
+| 실제 SOC 독립 실행·동등성 | 동일 source/data/model/config/evaluator, 39개 설치, 고정 Python 3.12.14 Native/Container 새 관측, 기능·정책·수치 오차 기준, 원본 보존 | Wheel SATISFIABLE/무결성, Mock·소형 Fixture, 과거 SOC의 VERIFIED |
+| 서버 Scheduler·성능 | 실제 동시 Harness·예약 반환·간섭·CPU/RAM·장시간 안정성, 하드웨어/환경/측정 방법 일치, 품질 유지와 충분한 반복 | 단일 호스트 fake handle 또는 목표 장비 없는 추정치 |
+| SecurityReport·중앙 수신 | 버전/출처·무결성·권한·중복/stale/실패 계약 및 로컬 Mock 검증; 실제 제공자 연동은 별도 증거 | 보고서 수신만으로 실행 승인/안전 보장 또는 보안 엔진 구현 완료 선언 |
+
+기본 개발 루프에서는 대규모 Docker/SOC 설치·ML 추론·장시간 부하를 요구하지 않는다. 해당 실측 gate는 **미검증/환경 차단으로 남기고** 기능 개발을 계속할 수 있다. 보안 승인·무결성·실행 권한 경계 테스트는 축소 대상이 아니다. 기능 구현 완료를 실제 Agent/서버/목표 장비의 VERIFIED로 승격하지 않는다.
+
+보존 상태: **SOC 설치 BLOCKED / Phase 6A INCONCLUSIVE**. 기존 Wheel 39개·모델·승인/실패/실험 기록을 보존한다. 최신 설치 준비 기록은 [실행 준비](PHASE6A_EXECUTION_READINESS.md)와 `artifacts/phase6a-execution-readiness-20261016/completion-report.json`이다. 과거 일반 회귀 716 passed/34 skipped 및 별도 Docker Fixture 5 passed는 해당 범위의 증거이며 이번 전략 문서 작업의 새 실행 결과가 아니다. 현재 설치 정책 통과 35개와 archive 무결성 확인 39개를 구분한다. Credential/Setuptools 자연 시작/저장 Backend/자원·실행 승인은 그대로 남는다.
+
+이하 기존 Phase별 기록은 각 실행 당시의 증거로 유지한다. 예전의 미구현/누락 설명과 현재 상태가 다르면 위 최신 상태 및 연결된 보고서를 우선 확인하며 과거 원시 결과·기준을 덮어쓰지 않는다.
+
+이전 Phase 6A 독립 환경 생성·당시 누락 의존성·실행 gate 기록은 [환경 보고서](PHASE6A_ENVIRONMENTS.md), 이전 검토·진단은 [SOC 이력](PHASE6A_REAL_SOC.md)에 보존한다. 과거 socket bind 환경 실패는 당시 후속 회귀에서 재현되지 않았다. 현재 설치 차단은 위 실행 준비 보고서를 따른다. 빈 uv 환경 생성과 SOC 실행 환경 완성을 구분하며 독립 SOC 실행·동등성·Baseline·후보 2개·품질 검증은 미완료다. 아래 Phase 5까지의 과거 실측 성공 기록은 SOC 인수 성공으로 승계하지 않는다.
+
 ## 1. 현재 단계와 MVP 인수의 구분
 
 Phase 3까지의 계약·분석·패키징 및 Phase 4 reference fixture 인수를 유지한다. Phase 5A~5B의 데이터 파이프라인·비교·병목·계획과 Simulator 계약/Mock 검증은 12절을 따른다. 아래 이전 기록과 10절의 환경 차단, 11절의 Phase 4 검증을 구분한다. fixture 인수는 사용자 Agent·목표 장비·전체 MVP 인수 증거가 아니다.
@@ -30,7 +124,7 @@ Phase 3까지의 계약·분석·패키징 및 Phase 4 reference fixture 인수�
 | FR-05 벤치마크 | 고정 입력으로 워밍업·실측 반복, 지표 누락·변동·간섭 | 최소 3회 실측, 워밍업 제외, 원시 값·집계·품질 평가, null 이유·비교 가능성·변동 판정 |
 | FR-06 최적화 | 실제 실행 근거로 후보 제안·재실행·판정, 예산·중복 종료 | 유형별 고정 처방 없음, 후보별 근거·diff·결과 존재, 품질 저하 기각·비교 불가 보류; 개선 없으면 기준 유지 |
 | FR-07 코드 변경 | 미승인·범위 초과·stale 승인 거절, 정확히 승인된 패치 시험 | 원본 미변경, 사본 적용, 전후 기능·품질 테스트, 원복 해시·원복 후 실행, 승인·테스트·롤백 연결 |
-| FR-08 Scheduler | FIFO·동시성·자원 초과·독점 측정·취소 경쟁 | 설정 한도 유지, 불가능 요청 거절, 성공·실패·취소 모두 예약 반환, 터미널 상태 한 번만 기록 |
+| FR-08 Scheduler | FIFO·동시성·자원 초과·독점 측정·취소 경쟁 | 설정 한도 유지, 불가능 요청 거절, 종료가 확인된 성공·실패·취소만 예약 반환, UNKNOWN 예약 유지, 터미널 상태 한 번만 기록 |
 | FR-09 보안 계약 | 네 가지 응답, timeout·스키마·요청·해시·만료 불일치 | allow 외 상태의 게이트 동작, 변경 후 재검토, 서비스 부재는 unavailable; 가짜 응답은 계약 테스트로만 기록 |
 | FR-10 Porting Lite | 호환·불일치·unknown 목표 패키지 생성과 체크섬 검증 | 보고·manifest·Dockerfile·의존성·해시·안내 포함, 경고·미검증 표시, 에뮬레이션·VM·배포 호출 없음 |
 | FR-11 기록 | 기준·후보·승인·실행·패키지 이력 재구성 | ID·해시·버전으로 추적, 기존 ID 덮어쓰기 거절, 원자적 저장·비밀 마스킹, 실측·모의·추정 구분 |
@@ -69,7 +163,7 @@ Python 3.12 프로젝트 환경에서 `ruff check .`, `ruff format --check .`, �
 
 ## 7. 초기 구조 작성 시 실행한 검증
 
-2026-10-14, `/home/geonug/kdt-linux/adaptive-agent-harness`에서 수행했다. 아래 결과는 초기 문서·구조 작성 당시의 기록이다. 현재 상태는 8~11절을 따른다.
+2026-10-14, `<repo>`에서 수행했다. 아래 결과는 초기 문서·구조 작성 당시의 기록이다. 현재 상태는 8~11절을 따른다.
 
 | 실행 명령 | 결과 | 의미 |
 | --- | --- | --- |
@@ -98,7 +192,7 @@ Python 3.12 프로젝트 환경에서 `ruff check .`, `ruff format --check .`, �
 | 향후 Incubation 기록 | 여러 반복, 원본·파생 버전, 예상/검증 분리, 품질 저하·미실측 채택 거절, 코드 변경 승인/테스트/롤백 참조 |
 | 오프라인 테스트 | 테스트 fixture가 외부 명령·소켓 연결을 차단. Docker 실행·외부 네트워크 없이 75개 통과; skip/xfail 없음 |
 
-실행 명령: `env -u VIRTUAL_ENV UV_CACHE_DIR=.cache/uv uv sync --python /home/geonug/.local/bin/python3.12`, `env -u VIRTUAL_ENV UV_CACHE_DIR=.cache/uv uv sync --locked`, `.venv/bin/pytest -q`, `.venv/bin/ruff check .`, `.venv/bin/ruff format --check .`. pytest는 75 passed, Ruff는 lint·format 통과다.
+실행 명령: `env -u VIRTUAL_ENV UV_CACHE_DIR=.cache/uv uv sync --python <python3.12>`, `env -u VIRTUAL_ENV UV_CACHE_DIR=.cache/uv uv sync --locked`, `.venv/bin/pytest -q`, `.venv/bin/ruff check .`, `.venv/bin/ruff format --check .`. pytest는 75 passed, Ruff는 lint·format 통과다.
 
 `env -u VIRTUAL_ENV UV_CACHE_DIR=.cache/uv uv build --offline`로 sdist·wheel을 빌드했다. 소스 배포 파일에 캐시·가상환경·Git 메타데이터·개인 설정·환경 파일이 포함되지 않음을 검사했고, wheel에 구현된 계약·분석 모듈이 포함됨을 확인했다. 패키지 빌드는 컨테이너 Harness 빌드와 별개다. 빌드 시 소스 내부 캐시 경고가 있었으나 실제 sdist 파일 목록에서 제외를 확인했다.
 
@@ -362,3 +456,149 @@ tests/integration/test_docker_incubation.py
 현재 제한은 concurrency=1, 최대20후보/100실행/86400초이며 안전한 정리의 bounded command 시간 때문에 총 경과 시간은 budget을 초과할 수 있다. Data Pipeline 설정 후보는 별도 exact 데이터 승인을 요구하고 version 불일치 비교는 INVALID다. 외부 secret bindings를 가진 Agent의 incubation 비교, 범용 기능 품질 evaluator, SIGKILL journal/자동 resume, 여러 프로세스 간 Scheduler는 미지원이다. Agent-internal diagnostic backend가 없으므로 자동 코드 수정 필요성 확정은 하지 않고 NEEDS_INVESTIGATION을 반환한다. 계약의 AGENT_MODIFICATION_REQUIRED는 독립 진단·실패/실측·예상 scope·사용자 승인 필요성을 요구한다.
 
 사용자 Agent·실제 LLM/SDK·목표 실장비·ARM64/GPU/Windows native/Junction, PX4/Gazebo/ROS 2/AirSim/실제 드론/하드웨어 에뮬레이션, Coding Agent/source patch, 운영 자동 배포와 복잡한 Scheduler는 미구현 또는 미실행이다. Fixture 실측·Mock·정적 호환성은 이를 대체하지 않는다. 이후 단계는 승인된 사용자 Agent의 별도 기능 품질 evaluator와 환경 지문, external binding 안전 비교, 독립 pipeline 반복/비교 정책, SIGKILL 이력/취소 경계, 실제 Simulator backend 요구사항을 먼저 확정한다. API와 예산·보존 경계는 [후보 실행 안내](PHASE5_INCUBATION.md)를 따른다.
+
+Phase 6A 추가 인수 조건: SOC 기준 커밋 `e7ffeb957b1ec4baf9ef7d42f1130278f6a4245b`와 같은 입력·공식 모델·설정·평가기의 새 Native/Container 관측을 비교한다. 정책·승인·상태는 정확히 일치하고 수치 오차는 실행 전 `atol=1e-6`, `rtol=1e-5`로 고정한다. 10개 동등성 항목에 미검증·불일치가 있으면 최적화 실험을 진행하지 않는다. 현재 모델 10개 정적 무결성 및 비교 계약 단위 검증까지이며 실제 동등성 인수는 미완료다. 과거 Native 결과와 기존 reference Docker 테스트는 이를 대체하지 않는다. [최신 준비 보고](PHASE6A_REAL_SOC.md)를 참조한다.
+
+독립 환경 인수는 잠금 버전 차이 자체를 충돌로 간주하지 않고 실제 Python/전이/선택 기능 제약을 확인해야 한다. archive SHA·metadata·source Wheel inventory/리소스·모델 무결성, 새 환경 설치·기능 검증이 모두 필요하다. UNBOUND_CACHE/UNKNOWN/검색 한도/기록된 후보 집합의 CONFLICT를 설치 성공으로 바꾸지 않는다. 과거 LiteRT/backport Python 충돌은 원본으로 확인한 backports-strenum 1.2.8 정적 후보에서 해소됐으나 전체 구성의 설치·실행 검증은 남았다. [의존성 보고서](PHASE6A_DEPENDENCIES.md)의 이전 이력과 [하드웨어 의존성 보고서](PHASE6A_HARDWARE_DEPENDENCIES.md)의 최신 판정을 구분한다.
+
+환경 호환성 탐색은 확인된 metadata와 유한 runtime/Backend 후보만 사용하고, 미확인 버전·기능 누락·호출 경계 없는 분리를 해결책으로 채택하지 않아야 한다. dependency diff·archive/source build·자원 비용의 불확실성·증거 지문·설치/검증/복구/승인 계획을 남긴다. STATIC_COMPATIBLE은 실행/ABI/기능/정책 동등성을 대체하지 않는다. [호환성 탐색 보고서](PHASE6A_COMPATIBILITY.md)의 7개 BLOCKED 구성은 과거 탐색 이력이며 Phase 6A는 여전히 INCONCLUSIVE다.
+
+하드웨어 의존성 인수는 Target의 OS·CPU architecture·Python ABI·GPU/CUDA·RAM/저장 공간과 Agent의 명시적 요구를 보존해야 한다. CPU/GPU 후보별 원본 METADATA binding·Wheel tag·marker/extra·전이 그래프를 확인하고, 다른 distribution 이름이나 미확인 버전을 임의 대체하지 않는다. 압축 archive 크기를 설치 크기나 RAM으로 취급하지 않으며 미확인 값은 null이다. 공식 조회·다운로드·설치·실행은 각각 정확한 승인 범위를 요구한다. 현재 분석 API와 오프라인 회귀만 검증했고 CPU 배포본 확인·설치·Native/Container 동등성은 미완료다.
+
+## Phase 6A Wheel 준비의 인수 한계
+
+[Source Wheel 준비](PHASE6A_WHEEL_READINESS.md)의 소스 hash/목록·Backend pin·계획 승인·예산, .pth default deny/정확한 예외+시작 증거, exact URL/metadata/tag, READY/BLOCKED/UNKNOWN 검사는 오프라인 Fixture로 검증한다. 정적 계획과 handcrafted Wheel 검증을 실제 소스 빌드 또는 SOC 실행으로 합산하지 않는다. SOC 설치는 현재 BLOCKED, Phase 6A는 INCONCLUSIVE이며 실제 빌드/설치·시작 효과·Native/Container 동등성을 별도로 검증해야 한다.
+
+[Secure Build 기반](PHASE6A_SECURE_BUILD.md)은 별도 명시적 `--run-build-sandbox` 옵션으로 최소 Fixture의 실제 격리·자원 제한·timeout/실패/정리·Wheel 검증을 확인한다. 격리 강제 확인 실패 시 Backend 미실행, 미승인/중복 실행 차단, 실제 source-bound manifest 유지가 필요하다. Fixture 성공을 실제 uv_build/SOC Wheel 빌드나 Python 3.12.14 기능·정책 동등성으로 승계하지 않는다. 실제 4개 빌드는 새 정확한 envelope 승인, 설치와 실제 Setuptools 시작 검증은 독립 승인이 필요하다.
+
+## Phase 8E 공통 운영 모드
+
+[Dual-mode 명세](PHASE8E_DUAL_MODE.md)를 따른다. Personal/Server는 같은 Platform/Host/Porting/Incubation/SQLite를 사용한다. 정적 준비·오프라인 검증과 실제 개인/서버 E2E 인수는 별개다. Portable 의존성 lock 및 서버 인증은 미검증/후속 범위다.
+
+## Phase 8F-R0 배포 준비
+
+[배포 준비 명세](PHASE8F_R0_READINESS.md)를 따른다. Source export/정적 packaging 검사와
+깨끗한 설치를 구분한다. Doctor/Preflight는 실행 권한이 아니며 namespace 설정 조회만으로
+실제 격리를 승인하지 않는다. 전체 Personal E2E는 새 설치·컨테이너·후보 승인 후의 실제
+Receipt/품질/SQLite/자원 반환 증거가 있어야 완료로 판정한다.
+
+## Personal 판정 기준
+
+| 판정 | 필수 근거 | 현재 범위 |
+| --- | --- | --- |
+| PERSONAL_IMPLEMENTED | 기존 Core와 연결된 실제 CLI/API | 분석·생성·승인 기반 부화·SQLite 조회 코드 존재 |
+| PERSONAL_OFFLINE_VERIFIED | 관련 계약/CLI/정책 테스트 통과 | 실행 권한·설치 성공으로 확대하지 않음 |
+| PERSONAL_E2E_VERIFIED | 깨끗한 소스 설치 → CLI → Harness → 승인된 실제 Baseline/후보 → 평가 → SQLite 조회 → 종료·반환 Receipt | 아직 부여하지 않음; 과거 Fixture 실측만으로 대체 금지 |
+| DEFERRED_SERVER_VALIDATION | 서버 인수로 분리한 검증 목록·보존된 코드/테스트 | SOC 대형 설치·심층 격리·장시간 다중 Harness·부하·전체 대규모 회귀 |
+| BLOCKED | 개인 경로의 필수 입력·권한·격리·설치 증거 누락 | 제품 Wheel/CLI 설치 미검증, 새 실행 승인 및 허용 격리 조건 필요 |
+
+각 기능별로 판정하며 서버 연기를 PERSONAL_E2E_VERIFIED로 해석하지 않는다.
+Phase 6A SOC 설치 BLOCKED / 전체 INCONCLUSIVE는 그대로 유지한다.
+
+## Personal CLI 설치 경계 (Phase 9F-D-R4)
+
+[설치 명세](PHASE9F_D_R4_PERSONAL_INSTALL.md)에 따라 PERSONAL_CLI_INSTALL의 일반 venv 계획·사용자 검토·Mock 검증을
+MANAGED_SECURE_INSTALL 및 EXTERNAL_AGENT_RUNTIME과 분리한다. venv는 보안 Sandbox가 아니며
+Personal 설치 성공은 Agent 실행 권한·관리형 Credential 예외·Namespace 검증을 부여하지 않는다.
+PERSONAL_INSTALL_IMPLEMENTED / PERSONAL_INSTALL_OFFLINE_VERIFIED는 계획·승인 인터페이스·Mock 범위다.
+실제 설치·Console Script 검증 전에는 PERSONAL_INSTALL_VERIFIED로 표시하지 않는다.
+현재 HEAD·미커밋 작업 트리·검증된 frozen Wheel을 구분하며 공개 배포/설치 검증은 후속 승인 대상이다.
+
+
+## Phase 10A DecisionAdvisor
+
+[DecisionAdvisor 명세](PHASE10A_DECISION_ADVISOR.md)에 따라 기본 DISABLED 및 명시적 ADVISORY Mock 연결을 검증한다. 기존 Compatibility/Evaluator/승인 결과는 불변이며 EVALUATED는 활성화하지 않는다. SQLite Audit·Model/Evidence hash·실패 fallback·기존 Core 회귀를 완료 기준으로 한다. 실제 CPU 모델 다운로드·설치·추론·worker 메모리/종료 검증 및 성능 비교는 별도 Phase 10B 승인 대상이다. 오프라인 통과를 실제 Laya 검증으로 승격하지 않고 Phase 6A BLOCKED/INCONCLUSIVE를 유지한다.
+
+
+## Phase 10A-R1 ReasoningSupport
+
+[ReasoningSupport 명세](PHASE10A_R1_REASONING_SUPPORT.md)에 따라 Laya는 숫자형 추론 참고 신호만 제공한다. OpenAI는 새 Privacy/CONNECT 검토 후 신호를 참고하거나 다른 판단을 제안할 수 있으며, 최종 Compatibility/Evaluator·Baseline·사용자 승인 경계는 유지한다. Disabled 공개 API/기존 경로·Mock Responses 후속 승인·SQLite 재개·Prompt Injection 차단을 검증한다. 실제 모델 다운로드/추론·CPU Worker는 Phase 10B 별도 승인 대상이고 Phase 6A BLOCKED/INCONCLUSIVE를 유지한다.
+
+
+## Phase 10B CPU Worker Readiness
+
+[CPU Worker 명세](PHASE10B_LAYA_CPU_WORKER.md)에 따라 기존 Docker Sandbox·Host Manager·SQLite Audit를 재사용하는 단일 CPU 모델 Worker의 계약·실행 어댑터·Mock 검증을 추가한다. 기본 Laya Adapter는 비활성/미승인 상태를 유지하고 WorkerRequest의 정확한 별도 TOOL 승인을 요구한다. 모델/구현 해시·입력/출력·CPU/RAM/PID·네트워크·Namespace·종료 확인과 예약 보존을 검증한다. 실제 Worker·모델 다운로드/추론·메모리 실측은 별도 승인 전까지 NOT_TESTED/BLOCKED이며, 기존 Core/Evaluator/Approval/Runtime 정책과 Phase 6A BLOCKED/INCONCLUSIVE를 유지한다.
+
+Phase 10B 추가 Scoring은 INITIAL/ADAPTATION에 공통 3후보 계약을 사용한다. 기존 Compatibility가 FIT/PASS로 검증한 집합만 평가하고, 전부 부적합하면 BLOCKED와 새 CONNECT 필요를 반환한다. 후보 집합·실측 Baseline·Model/정책 지문을 결합하며 점수로 설정/채택/승인을 변경하지 않는다. [세부 계약과 Phase 10C 계획](PHASE10B_LAYA_CPU_WORKER.md)을 따른다.
+
+## Phase 10C — Scoring Benchmark Readiness
+
+[Phase 10C 명세](PHASE10C_LAYA_BENCHMARK.md)에 따라 CPU4/RAM4GiB INITIAL 및 합성 병목 ADAPTATION Fixture, 동일 후보 집합의 A/B/C 비교 계약을 검증한다. 합성 관측은 SIMULATED로 보존하고 실제 Worker는 거부한다. Worker 수 설정 인터페이스가 없는 M3는 UNKNOWN으로 제외한다. 모델·전체 CPU 의존성·격리·성능 실측이 없으면 BLOCKED_NOT_EXECUTABLE이며 실제 다운로드/설치/추론/API는 별도 승인 대상이다. Core/Evaluator/승인/Phase 6A 경계를 유지한다.
+
+## Phase 10C-R1 — Model / Runtime Readiness
+
+[공급망·Runtime 준비 명세](PHASE10C_R1_MODEL_RUNTIME_READINESS.md)에 따라 모델 파일 전체 bytes/Git digest와 CPU Wheel 후보를 고정하고 기존 Wheel의 RECORD를 스트리밍 감사한다. 메타데이터 후보·로컬 파일·native 실행 검증을 구분한다. 전체 SHA-256/원본 Wheel closure/2GiB Peak RSS/실제 namespace·cgroup 근거가 없으면 BLOCKED_NOT_EXECUTABLE이며, readiness 보고서는 실행 승인이 아니다. 기존 Worker/Scoring/Core/Approval 정책을 유지한다.
+
+## Phase 10C-R2 — Acquisition / Sandbox
+
+[모델 확보·Sandbox 준비 명세](PHASE10C_R2_ACQUISITION_SANDBOX.md)에 따라 도달 가능한 고정 의존성 Lock, 모델 5개 원본 bytes 검증, 모델 없는 CPU Sandbox Mock을 분리한다. 다운로드는 후속 명시 승인 범위에서만 수행하고 설치/추론/실제 Sandbox 승인을 승계하지 않는다. 실제 격리·2GiB Peak RSS가 UNKNOWN이면 모델 실행은 BLOCKED_NOT_EXECUTABLE이다. 기존 Scoring·Core·Approval와 Phase 6A BLOCKED/INCONCLUSIVE를 유지한다.
+
+## Phase 10C-R2-R1 — Personal Laya uv
+
+[Personal Laya 경로](PHASE10C_R2_R1_PERSONAL_LAYA.md)는 전용 `environments/laya/uv.lock`과 루트 `.venv-laya`, 승인된 단일 CPU subprocess를 사용한다. Docker/수동 Wheel 완비/관리형 설치는 Personal 선행 조건이 아니다. 기존 AAH `.venv`/루트 Lock, 관리형 Worker와 외부 Agent Runtime 정책은 유지한다. uv 해결·Mock 성공과 실제 설치/import/모델 추론을 구분하며 설치·모델 확보·첫 추론은 각각 별도 승인 대상이다. 설치 명령과 현재 차단 조건은 [전용 uv 프로젝트](../environments/laya/README.md)를 따른다.
+
+## Personal Laya Linux process lifecycle
+
+[Linux 관측·결과 보존 계약](PHASE10C_LINUX_PROCESS_MONITORING.md)에 따라 TGID/살아 있는 TID의 공유 메모리를 한 번만 계수하고, 정상 종료와 실행 중 관측 실패를 구분한다. 검증된 결과도 안전 조건이 미충족이면 격리하며 ReasoningSupport로 전달하지 않는다. 실제 무모델 Linux Fixture와 전체 단위 회귀를 검증하고, 실제 모델 재실행은 새 정확한 TOOL 승인 전까지 수행하지 않는다. 기존 Managed 정책과 Phase 6A BLOCKED/INCONCLUSIVE를 유지한다.
+
+## Personal Laya automatic cleanup
+
+[자동 종료·회수 계약](PHASE10C_PERSONAL_CLEANUP.md)에 따라 정상 완료는 신호 없이 wait로 회수하고, 실패·명시적 종료는 기존 5초 안에서 SIGTERM·유예·SIGKILL 및 자손 확인을 수행한다. 신원 미확인 Signal과 Zombie 리더만을 근거로 한 종료를 금지한다. 정리 실패는 BLOCKED·결과 격리·예약 보존이며 중복 Cleanup은 실행을 반복하지 않는다. 실제 무모델 Linux Fixture와 전체 회귀를 검증하고 Laya 재실행은 새 정확한 TOOL 승인 대상으로 유지한다. Managed 정책과 Phase 6A BLOCKED/INCONCLUSIVE는 유지한다.
+
+## Personal Laya result acceptance finalization
+
+[종료 전이·결과 수용 계약](PHASE10C_RESULT_ACCEPTANCE.md)에 따라 동일한 무모델 Linux Fixture에서 관측 개선과 ACK 방식의 구조를 비교한다. 선택한 관측 경로는 모든 TID의 종료 근거·신원·관측 창을 검증하고 기존 Host 예산 내에서만 종료를 기다린다. 단순 필드 누락이나 나중의 Exit 0으로 실행 중 오류를 무시하지 않는다. 수용 후에만 ReasoningSupport로 전달하고 기존 격리 결과는 재사용하지 않는다. 전체 회귀와 과거 Audit 호환성을 확인하며 실제 모델은 새 정확한 TOOL 승인 대상으로 유지한다. Managed 정책과 Phase 6A BLOCKED/INCONCLUSIVE를 유지한다.
+
+## Phase 10D Personal conversational integration
+
+[통합 계약](PHASE10D_PERSONAL_INTEGRATION.md)의 자연어 Draft 확인·3후보 제안·Core FIT/PASS 필터·수용된 Laya 결과·별도 CONNECT 추천·사용자 선택·Builder Preview/PACKAGE·SQLite 복원을 Mock으로 검증한다. 관측 실패와 QUARANTINED 결과는 전달하지 않는다. 중복·승인 재사용·진행 중 복원은 차단한다. OFFLINE_VERIFIED와 LIVE_INTEGRATION_VERIFIED, HARNESS_E2E_VERIFIED를 구분하며 기존 개별 Live 성공을 전체 통합 증거로 승계하지 않는다. Managed 정책과 Phase 6A BLOCKED/INCONCLUSIVE는 유지한다.
+
+
+## Personal DEV_TEST 통합 Live 검증
+
+[Phase 10D 통합 명세](PHASE10D_PERSONAL_INTEGRATION.md)에 따라 명시적 DEV_TEST 활성화와
+사용자 검토 SHA·만료·테스트 경로·합성 입력·누적 SQLite 예산에 결합된 새 승인만 발급한다.
+OpenAI 최대 20회/$1 로컬 추정 예산, Laya 기존 자원·시간 제한을 유지하고 사용량 UNKNOWN은
+예약량을 보존한다. PRODUCTION 기본 승인 및 실제 사용자 Harness·Managed Runtime은 변경하지 않는다.
+실제 INITIAL OpenAI 후보 생성·Core FIT/PASS·Laya ACCEPTED·ReasoningSupport·별도 OpenAI 추천과
+테스트 PACKAGE 저장·SQLite 재시작 복원은 HARNESS_E2E_VERIFIED 범위로 검증됐다.
+ADAPTATION의 실제 Benchmark 개선·Docker/Agent 실행·설치 Wheel 갱신은 미검증이다.
+Phase 6A BLOCKED / INCONCLUSIVE는 유지한다.
+
+
+## Phase 11 Personal measured adaptation readiness
+
+[측정·승인 명세](PHASE11_PERSONAL_ADAPTATION.md)에 따라 기존 incubation_agent와 고정 작업을
+재사용한다. PersonalBenchmarkRunner는 새 정확한 EXECUTE_AGENT 승인 전에는 실행하지 않는다.
+기존 DEV_TEST의 TOOL/CONNECT/PACKAGE/SESSION_OPEN과 운영 Runtime 정책은 유지한다.
+CPU/입력/평가 방법과 warmup·측정 반복을 고정하고, 실패·미측정을 제외하거나 실측으로 승격하지 않는다.
+기존 BenchmarkResult·SQLite·비교 정책을 재사용하며 실제 Baseline과 새 후보의 승인·자원·동일 조건을
+확인한 후에만 ADAPTATION_E2E_VERIFIED를 판단한다. 성능 개선이 없으면 OPTIMIZATION_VERIFIED가 아니다.
+이전 Baseline 검토의 BLOCKED 기록은 보존한다. 이후 명시된 Phase 11 DEV_TEST Scope로
+Agent 8회·Laya 1회·OpenAI 3회를 수행하고 Artifact·SQLite 복원을 검증하여
+ADAPTATION_E2E_VERIFIED를 확인했다. 평균·P95 지연은 악화되었으며 최소 개선 기준에
+미달하여 비교 판정 REJECTED, 채택 HOLD를 유지한다. OPTIMIZATION_VERIFIED가 아니다.
+기존 운영 정책은 유지하며 누적 예산·정확한 개별 실행 승인·Ledger를 적용한다.
+Phase 6A BLOCKED / INCONCLUSIVE를 유지한다.
+
+
+## Phase 11-R1/R2 — 교차 측정과 병렬 CPU 준비
+
+[ABBA·병렬 설정 명세](PHASE11_R1_R2_BENCHMARK.md)에 따라 Warm-up 1회와 각 구성
+10회 이상 측정, ABBA 블록 Bootstrap 95% 구간·paired 효과·CV를 구현한다. 실패와
+Timeout을 제거하지 않으며 비교 가능한 입력·환경·소스 지문과 SQLite Audit를 검증한다.
+Worker 수 1/2/4는 명시적인 ProcessPool spawn 계약이며 CPU affinity와 구분한다.
+기존 CPU/RAM 전용 확인 경로에서 Worker 변경을 묵시적으로 적용하지 않는다.
+기존 DEV_TEST는 원래 Fixture·1코어 및 소진된 4+4회에 결합되어 있다. 새 Fixture와
+확대된 실행 횟수는 별도 범위 승인 전까지 BLOCKED이며, Mock·Linux 경량 프로세스
+검증을 실제 병렬 Agent 성능이나 새로운 ADAPTATION E2E 성공으로 표시하지 않는다.
+운영 Runtime·Evaluator·승인 경계 및 Phase 6A BLOCKED / INCONCLUSIVE를 유지한다.
+
+
+Phase 11-R1/R2의 후속 명시 승인으로 새 DevPairedPolicy와 과거 비용을 승계한
+Ledger를 적용했다. 실제 44회 ABBA 측정·OpenAI 2회·Laya 1회·테스트 Artifact와
+복원을 검증했으며, Worker2/4는 사전 정의한 지역 합성 작업 개선 기준을 충족했다.
+초기 BLOCKED 준비 기록은 보존한다. 최종 모델 추천 이후 추가 Agent 실행은 없으며
+이미 측정한 Worker4 설정에 맞는 테스트 Artifact만 저장했다. 운영 자동 채택이나
+Managed/Docker 검증으로 확대하지 않는다. 상세 근거는 [명세](PHASE11_R1_R2_BENCHMARK.md)와
+`artifacts/phase11-parallel-dev-test-20261020`에 기록한다. Phase6A는 유지한다.

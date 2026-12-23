@@ -1,5 +1,11 @@
 [build-system]
-requires = ["hatchling>=1.27,<2"]
+requires = [
+    "hatchling==1.27.0",
+    "packaging==26.3",
+    "pathspec==0.12.1",
+    "pluggy==1.6.0",
+    "trove-classifiers==2026.9.21.13",
+]
 build-backend = "hatchling.build"
 
 [project]
@@ -10,17 +16,27 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = ["pydantic>=2.13.5,<3", "packaging>=24.2,<27"]
 
+[project.scripts]
+aah = "adaptive_agent_harness.cli:main"
+
 [dependency-groups]
 dev = ["pytest>=9.1.1,<10", "ruff>=0.16.7,<0.17"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/adaptive_agent_harness"]
+exclude = ["**/.gitkeep"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
 addopts = "--strict-config --strict-markers --import-mode=importlib"
 markers = [
+    "rootfs_observer_fixture: opt-in offline synthetic Python processes only; no real ARM64 RootFS or runtime",
+    "platform_runtime: separately approved real Phase 8B integrated runtime acceptance",
+    "real_runtime: exact approved Phase 8A dependency-free local-image real runtime fixtures",
+    "installation_fixture: explicit offline installation of inert fixture wheels only",
+    "observer_fixture: explicitly authorized inert Docker read-boundary fixture; no Setuptools",
+    "build_sandbox: explicit local Docker build-isolation fixtures; never SOC/SDK builds",
     "docker: requires a verified Docker CLI, daemon, and container permissions",
     "acceptance: validates an implemented end-to-end acceptance scenario",
 ]

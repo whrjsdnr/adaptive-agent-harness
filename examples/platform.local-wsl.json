@@ -1,0 +1,9 @@
+{
+  "deployment": "LOCAL_WSL",
+  "capacity": {
+    "cpu_cores": 1.0,
+    "ram_bytes": 268435456
+  },
+  "max_concurrent": 1,
+  "require_separate_user_namespace": false
+}

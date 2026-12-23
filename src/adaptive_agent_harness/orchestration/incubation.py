@@ -4,9 +4,11 @@ import hashlib
 import re
 import time
 from collections.abc import Callable, Sequence
+from decimal import Decimal
 from pathlib import Path
 from threading import Lock
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
+from uuid import NAMESPACE_URL, uuid5
 
 from adaptive_agent_harness.benchmark.bottleneck import BottleneckAnalyzer
 from adaptive_agent_harness.contracts import (
@@ -41,9 +43,93 @@ from adaptive_agent_harness.runtime.docker import RuntimeFailure
 
 from .baseline import BaselineRunner, integrate
 
+if TYPE_CHECKING:
+    from adaptive_agent_harness.contracts.mock_optimization import (
+        MockOptimizationRequest,
+        MockOptimizationResult,
+    )
+
 
 class ExperimentStore(Protocol):
-    def save(self, record: ExperimentOutcome | IncubationReport) -> Path: ...
+    def save(
+        self, record: "ExperimentOutcome | IncubationReport | MockOptimizationResult"
+    ) -> Path: ...
+
+
+def _mock_benchmarks(request, specification, samples, group: str, *, baseline_id=None):
+    """Translate bounded fixture values to existing BenchmarkResult, never execute anything."""
+    from adaptive_agent_harness.contracts import (
+        BenchmarkResult,
+        Fact,
+        FunctionalValidation,
+        HardwareInfo,
+        Metric,
+    )
+    from adaptive_agent_harness.contracts.incubation import ExperimentConditions
+
+    host = HostProfile(host_id=request.host_id, hardware=HardwareInfo())
+    output = []
+    definitions = (
+        ("wall_seconds", "wall_clock", "s"),
+        ("cpu_seconds", "cpu_seconds", "s"),
+        ("cpu_percent", "cpu_percent_sample_mean", "%"),
+        ("peak_ram_bytes", "peak_memory_bytes", "bytes"),
+        ("error_rate", "error_rate", "fraction"),
+    )
+    for index, sample in enumerate(samples, 1):
+        run_id = uuid5(NAMESPACE_URL, request.digest + ":" + group + ":" + str(index))
+        functional_status = (
+            "FAIL" if sample.quality_preserved is False else sample.functional_status
+        )
+        validation = FunctionalValidation(
+            status=functional_status,
+            test_result_references=("mock://functional-fixture",)
+            if functional_status != "UNKNOWN"
+            else (),
+            quality_degraded=known(
+                not sample.quality_preserved, "SIMULATED quality fixture", EvidenceKind.SIMULATED
+            )
+            if sample.quality_preserved is not None
+            else Fact(),
+            compared_to_benchmark_id=baseline_id,
+        )
+        output.append(
+            BenchmarkResult(
+                benchmark_id=uuid5(run_id, "benchmark"),
+                run_id=run_id,
+                agent_id=specification.agent_id,
+                agent_source_sha256=specification.agent_source_sha256,
+                harness_id=specification.harness_id,
+                harness_sha256=content_hash(specification.model_dump(mode="json")),
+                host=host,
+                target=request.plan.target,
+                conditions=ExperimentConditions(
+                    input_sha256=request.input_sha256,
+                    evaluator_sha256=request.evaluator_sha256,
+                    environment_sha256=request.environment_sha256,
+                    seed=0,
+                    repetition=index,
+                    warmup=sample.warmup,
+                    execution_mode=specification.execution_mode,
+                ),
+                execution_evidence=EvidenceKind.SIMULATED,
+                metrics=tuple(
+                    Metric(
+                        name=name,
+                        value=getattr(sample, field),
+                        unit=unit,
+                        evidence=EvidenceKind.SIMULATED
+                        if getattr(sample, field) is not None
+                        else EvidenceKind.UNVERIFIED,
+                        source="Fixed SIMULATED benchmark fixture:v1",
+                        run_id=run_id,
+                    )
+                    for field, name, unit in definitions
+                ),
+                functional_validation=validation,
+            )
+        )
+    return tuple(output)
 
 
 def baseline_context(
@@ -77,8 +163,16 @@ def baseline_context(
 
 
 class CandidateExecutor:
-    def __init__(self, runner: BaselineRunner, porting: PortingService, store: ExperimentStore):
+    def __init__(
+        self,
+        runner: BaselineRunner,
+        porting: PortingService,
+        store: ExperimentStore,
+        *,
+        evaluator: ExperimentEvaluator | None = None,
+    ):
         self.runner, self.porting, self.store = runner, porting, store
+        self.evaluator = evaluator if evaluator is not None else ExperimentEvaluator()
         self._lock = Lock()
 
     def execute(
@@ -229,7 +323,7 @@ class CandidateExecutor:
                 max_total_seconds=remaining,
             )
             if results:
-                status, comparison = ExperimentEvaluator().compare(
+                status, comparison = self.evaluator.compare(
                     comparison_baseline if comparison_baseline is not None else baseline,
                     results,
                     policy=plan.experiment.comparison_policy,
@@ -291,6 +385,295 @@ class IncubationEngine:
     def __init__(self, executor: CandidateExecutor, store: ExperimentStore):
         self.executor, self.store = executor, store
         self._lock = Lock()
+
+    @staticmethod
+    def adapt_mock(
+        request: "MockOptimizationRequest",
+        *,
+        store: ExperimentStore | None = None,
+    ) -> "MockOptimizationResult":
+        """Bounded fixture-only variant of diagnose/plan/compare/select, with no executor.
+
+        Reuses the existing hypothesis operations, patch checks, comparison policy and
+        immutable store. It cannot produce an approved request or measured acceptance.
+        """
+        from adaptive_agent_harness.contracts import HarnessSpecification
+        from adaptive_agent_harness.contracts.mock_optimization import (
+            MockCandidateOutcome,
+            MockOptimizationRequest,
+            MockOptimizationResult,
+            MockPlanningRejection,
+            mock_patch_key,
+        )
+        from adaptive_agent_harness.contracts.mock_workflow import (
+            MockWorkflowContext,
+            MockWorkflowPlan,
+            fingerprint,
+        )
+        from adaptive_agent_harness.orchestration.mock_workflow import MockHarnessWorkflow
+        from adaptive_agent_harness.porting.manager import PortingManager
+
+        request = MockOptimizationRequest.model_validate_json(request.model_dump_json())
+        original = request.plan
+        MockHarnessWorkflow.validate(original)
+        MockHarnessWorkflow.validate_limits(original, request.baseline_limits)
+        mode = original.agent.requirements.execution_mode.value
+        if mode is None:
+            raise ValueError("MOCK_EXECUTION_MODE_UNKNOWN")
+        spec = original.mock_harness_specification or HarnessSpecification(
+            harness_id=original.context.harness_id,
+            agent_id=original.agent.agent_id,
+            agent_source_sha256=original.agent.source.content_sha256,
+            target_id=original.target.target_id,
+            version="mock-baseline",
+            execution_mode=mode,
+            argv=("INERT_MOCK_ONLY",),
+            resource_limits=request.baseline_limits,
+        )
+        if spec.resource_limits is None or fingerprint(spec.resource_limits) != fingerprint(
+            request.baseline_limits
+        ):
+            raise ValueError("MOCK_BASELINE_LIMITS_MISMATCH")
+        baseline_spec, current_spec = spec, spec
+        baseline, current = (), ()
+        elapsed, selected, best, no_improvement = Decimal(0), None, 0.0, 0
+        outcomes, rejections, seen = [], [], {fingerprint(request.baseline_limits)}
+        fixture_by_patch = {mock_patch_key(t.patch): t for t in request.trials}
+        used_runs, stop = 0, "NO_SUPPORTED_HYPOTHESIS"
+
+        def cost(samples):
+            return (
+                None
+                if any(s.wall_seconds is None for s in samples)
+                else sum((Decimal(str(s.wall_seconds)) for s in samples), Decimal(0))
+            )
+
+        base_cost = cost(request.baseline_samples)
+        if len(request.baseline_samples) > request.budget.max_runs or (
+            base_cost is not None and base_cost > Decimal(str(request.budget.max_total_seconds))
+        ):
+            stop = "BASELINE_BUDGET_EXHAUSTED"
+        else:
+            baseline = _mock_benchmarks(request, spec, request.baseline_samples, "baseline")
+            current, used_runs, elapsed = baseline, len(baseline), base_cost
+            measured = tuple(b for b in baseline if not b.conditions.warmup)
+            if (
+                base_cost is None
+                or len(measured) < request.policy.min_repetitions
+                or any(b.functional_validation.status != "PASS" for b in measured)
+            ):
+                stop = "BASELINE_UNKNOWN"
+            else:
+                while True:
+                    if len(outcomes) >= request.max_iterations:
+                        stop = "ITERATION_LIMIT"
+                        break
+                    if len(outcomes) >= request.budget.max_candidates:
+                        stop = "CANDIDATE_LIMIT"
+                        break
+                    if no_improvement >= request.budget.max_no_improvement:
+                        stop = "NO_IMPROVEMENT_LIMIT"
+                        break
+                    if elapsed >= Decimal(str(request.budget.max_total_seconds)):
+                        stop = "EXPERIMENT_BUDGET_EXHAUSTED"
+                        break
+                    active = tuple(b for b in current if not b.conditions.warmup)
+                    if request.budget.target_latency_seconds and all(
+                        next((m.value for m in b.metrics if m.name == "wall_clock"), None)
+                        is not None
+                        and next(m.value for m in b.metrics if m.name == "wall_clock")
+                        <= request.budget.target_latency_seconds
+                        for b in active
+                    ):
+                        stop = "GOAL_REACHED"
+                        break
+                    MockHarnessWorkflow.validate(original)
+                    findings = BottleneckAnalyzer().analyze_simulated(current)
+                    proposals = HypothesisGenerator().generate_simulated(
+                        active[0],
+                        findings,
+                        current_spec,
+                        BaselinePlan(
+                            input_sha256=request.input_sha256,
+                            timeout_seconds=request.budget.max_total_seconds,
+                        ),
+                    )
+                    plan = None
+                    for hypothesis, patch in proposals:
+                        setting = current_spec.resource_limits.model_dump()
+                        setting[patch.field.split(".")[1]] = patch.after
+                        key = content_hash(setting)
+                        if key in seen:
+                            continue
+                        seen.add(key)
+                        try:
+                            plan = CandidatePlanner().plan_mock(
+                                hypothesis,
+                                patch,
+                                baseline=active[0],
+                                specification=current_spec,
+                                workflow_plan=original,
+                            )
+                        except ValueError as error:
+                            code = str(error)
+                            if code not in (
+                                "TARGET_RESOURCE_LIMIT",
+                                "TARGET_CAPACITY_UNKNOWN",
+                                "STALE_PATCH",
+                                "MOCK_AGENT_RESOURCE_MINIMUM",
+                            ):
+                                raise
+                            rejections.append(
+                                MockPlanningRejection(
+                                    effective_configuration_sha256=key, patch=patch, reason=code
+                                )
+                            )
+                            continue
+                        break
+                    if plan is None:
+                        stop = "NO_SUPPORTED_UNSEEN_CANDIDATE"
+                        break
+                    fixture = fixture_by_patch.get(mock_patch_key(plan.patch))
+                    safety = fixture.safety if fixture else "UNKNOWN"
+                    records, comparison = (), None
+                    decision, reasons = "INCONCLUSIVE", ("MOCK_FIXTURE_UNAVAILABLE",)
+                    if fixture and safety != "PASS":
+                        decision = "MOCK_REJECTED" if safety == "DENY" else "INCONCLUSIVE"
+                        reasons = (
+                            "MOCK_SAFETY_DENIED" if safety == "DENY" else "MOCK_SAFETY_UNKNOWN",
+                        )
+                    elif fixture and fixture.samples:
+                        seconds = cost(fixture.samples)
+                        if seconds is None:
+                            reasons = ("MOCK_EXECUTION_COST_UNKNOWN",)
+                        elif used_runs + len(
+                            fixture.samples
+                        ) > request.budget.max_runs or elapsed + seconds > Decimal(
+                            str(request.budget.max_total_seconds)
+                        ):
+                            stop = "EXPERIMENT_BUDGET_EXHAUSTED"
+                            break
+                        else:
+                            records = _mock_benchmarks(
+                                request,
+                                plan.specification,
+                                fixture.samples,
+                                str(plan.candidate.candidate_id),
+                                baseline_id=measured[0].benchmark_id,
+                            )
+                            elapsed += seconds
+                            used_runs += len(records)
+                            comparison = ExperimentEvaluator().compare_simulated(
+                                baseline,
+                                records,
+                                policy=request.policy,
+                                limits=plan.specification.resource_limits,
+                                max_cpu_growth_fraction=request.max_cpu_growth_fraction,
+                                max_ram_growth_fraction=request.max_ram_growth_fraction,
+                            )
+                            # Stable identities allow public Mock outcomes to be replay-checked.
+                            comparison = comparison.model_copy(
+                                update={
+                                    "comparison": comparison.comparison.model_copy(
+                                        update={
+                                            "comparison_id": uuid5(
+                                                plan.candidate.candidate_id, "comparison"
+                                            )
+                                        }
+                                    )
+                                }
+                            )
+                            decision, reasons = comparison.decision, comparison.comparison.reasons
+                            if not comparison.comparison.comparable:
+                                decision = "INVALID"
+                            if (
+                                decision == "MOCK_ACCEPTED"
+                                and comparison.comparison.improvement_fraction.value <= best
+                            ):
+                                decision, reasons = (
+                                    "MOCK_REJECTED",
+                                    (*reasons, "NOT_BETTER_THAN_SELECTED"),
+                                )
+                    outcome = MockCandidateOutcome(
+                        iteration=len(outcomes) + 1,
+                        plan=plan,
+                        benchmarks=records,
+                        comparison=comparison,
+                        safety=safety,
+                        decision=decision,
+                        reasons=reasons,
+                    )
+                    outcomes.append(outcome)
+                    if decision == "MOCK_ACCEPTED":
+                        selected, current_spec, current = (
+                            plan.candidate.candidate_id,
+                            plan.specification,
+                            records,
+                        )
+                        best, no_improvement = comparison.comparison.improvement_fraction.value, 0
+                    else:
+                        no_improvement += 1
+
+        final_plan = original
+        if selected is not None:
+            # Resource-only candidate: recalculate and bind the same connection declarations.
+            connections = PortingManager().plan_connection_contracts(
+                original.agent,
+                original.target,
+                original.hardware,
+                bindings=original.connections.bindings,
+            )
+            context = MockWorkflowContext.model_validate(
+                {
+                    **original.context.model_dump(),
+                    "harness_id": current_spec.harness_id,
+                    "workflow_id": uuid5(selected, "workflow"),
+                    "run_id": uuid5(selected, "run"),
+                    "request_id": uuid5(selected, "request"),
+                    "harness_specification_sha256": fingerprint(current_spec),
+                    "harness_specification_kind": "INERT_MOCK_HARNESS_SPECIFICATION",
+                    "hardware_plan_sha256": fingerprint(original.hardware),
+                    "connection_plan_sha256": fingerprint(connections),
+                }
+            )
+            final_plan = MockWorkflowPlan.model_validate(
+                {
+                    **original.model_dump(),
+                    "context": context,
+                    "connections": connections,
+                    "mock_harness_specification": current_spec,
+                }
+            )
+        MockHarnessWorkflow.validate(final_plan)
+        report = MockOptimizationResult(
+            session_id=uuid5(NAMESPACE_URL, "mock-optimization:" + request.digest),
+            request=request,
+            baseline_specification=baseline_spec,
+            baseline=baseline,
+            outcomes=tuple(outcomes),
+            planning_rejections=tuple(rejections),
+            selected_candidate_id=selected,
+            final_specification=current_spec,
+            final_plan=final_plan,
+            used_runs=used_runs,
+            iterations=len(outcomes),
+            elapsed_simulated_seconds=float(elapsed) if elapsed is not None else None,
+            stop_reason=stop,
+        )
+        if store is not None:
+            store.save(report)
+        return report
+
+    @staticmethod
+    def validate_mock_result(result: "MockOptimizationResult") -> None:
+        from adaptive_agent_harness.contracts.mock_optimization import MockOptimizationResult
+
+        result = MockOptimizationResult.model_validate_json(result.model_dump_json())
+        expected = IncubationEngine.adapt_mock(result.request)
+        if content_hash(result.model_dump(mode="json")) != content_hash(
+            expected.model_dump(mode="json")
+        ):
+            raise ValueError("MOCK_OPTIMIZATION_RESULT_MISMATCH")
 
     def run(
         self,

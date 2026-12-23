@@ -20,6 +20,13 @@ from adaptive_agent_harness.contracts import (
     ResourceLimits,
     TargetProfile,
 )
+from adaptive_agent_harness.contracts.campaign import AgentBinding, ResourceProposal
+from adaptive_agent_harness.contracts.hardware_planning import (
+    EvidenceCompatibilityReport,
+    HardwareHarnessPlan,
+    HarnessPlanningOption,
+    PlanningField,
+)
 from adaptive_agent_harness.contracts.harness import (
     ContainerHarnessRequest,
     ContainerHarnessSpecification,
@@ -28,6 +35,10 @@ from adaptive_agent_harness.contracts.harness import (
     NetworkMode,
     StaticReadiness,
 )
+from adaptive_agent_harness.contracts.requirements import (
+    RequirementAnalysis,
+    requirement_analysis_for,
+)
 
 from ._utils import HarnessError, content_hash, stamp_created_at, validate_mount_scope
 
@@ -35,6 +46,323 @@ V = CompatibilityVerdict
 
 
 class HarnessSpecificationGenerator:
+    @staticmethod
+    def propose_device_configuration(
+        target: TargetProfile,
+        *,
+        allowed_devices: tuple[str, ...],
+        availability: dict[str, bool | None],
+    ) -> dict:
+        """Select a static device candidate without importing Torch or granting devices.
+
+        Availability is caller-supplied evidence for the target runtime, not the
+        development interpreter. Unknown support never enables an accelerator.
+        The caller must bind the returned plan into the reviewed Harness command.
+        """
+        target = TargetProfile.model_validate_json(target.model_dump_json())
+        order = ("cuda", "mps", "cpu")
+        if (
+            not isinstance(allowed_devices, tuple)
+            or len(set(allowed_devices)) != len(allowed_devices)
+            or set(allowed_devices) - set(order)
+            or set(availability) - set(order)
+            or any(v is not None and type(v) is not bool for v in availability.values())
+        ):
+            raise ValueError("DEVICE_POLICY_INVALID")
+        system = (target.hardware.platform.os.value or "").lower()
+        gpu = target.hardware.gpu_present.value is True
+        compatible = {
+            "cuda": gpu and system in {"linux", "ubuntu", "windows", "win32"},
+            "mps": gpu and system in {"darwin", "macos"},
+            "cpu": system in {"linux", "ubuntu", "darwin", "macos", "windows", "win32"},
+        }
+        rows = []
+        for device in order:
+            reasons = []
+            if device not in allowed_devices:
+                reasons.append("RESOURCE_POLICY_DENIED")
+            if not compatible[device]:
+                reasons.append("HARDWARE_UNSUPPORTED_OR_UNKNOWN")
+            if availability.get(device) is not True:
+                reasons.append("RUNTIME_UNAVAILABLE_OR_UNKNOWN")
+            rows.append({"device": device, "eligible": not reasons, "reasons": reasons})
+        selected = next((r["device"] for r in rows if r["eligible"]), None)
+        inputs = {
+            "target_sha256": content_hash(target.model_dump(mode="json")),
+            "allowed_devices": list(allowed_devices),
+            "availability": dict(availability),
+        }
+        return {
+            **inputs,
+            "input_sha256": content_hash(inputs),
+            "candidates": rows,
+            "selected": selected,
+            "status": "STATIC_CANDIDATE" if selected else "BLOCKED_UNKNOWN",
+            "automation": "AAH_AUTOMATED",
+            "scope": "DECLARED_TARGET_CAPABILITIES_NOT_RUNTIME_PROBE",
+            "runtime_verified": False,
+            "execution_authority": False,
+        }
+
+    @staticmethod
+    def propose_resource_budget(
+        host: HostProfile,
+        *,
+        available_ram_bytes: int | None,
+        cpu_quota: float | None,
+        agent_bytes: int | None,
+        overhead_bytes: int,
+    ) -> ResourceProposal:
+        """Transparent workload estimate, bounded by measured capacity; no fixed ML budget."""
+        import math
+
+        from adaptive_agent_harness.contracts.campaign import ResourceProposal
+
+        host = HostProfile.model_validate_json(host.model_dump_json())
+        total = host.hardware.resources.ram_bytes.value
+        cores = host.hardware.resources.cpu_cores.value
+        values = (available_ram_bytes, cpu_quota, agent_bytes, overhead_bytes)
+        if type(overhead_bytes) is not int or any(
+            v is not None and type(v) is not int for v in (available_ram_bytes, agent_bytes)
+        ):
+            raise ValueError("RESOURCE_ESTIMATE_INVALID")
+        if any(
+            v is not None and (type(v) not in (int, float) or not math.isfinite(v) or v < 0)
+            for v in values
+        ):
+            raise ValueError("RESOURCE_ESTIMATE_INVALID")
+        reasons, limits = [], None
+        if (
+            total is None
+            or cores is None
+            or available_ram_bytes is None
+            or cpu_quota is None
+            or agent_bytes is None
+        ):
+            reasons.append("WORKLOAD_OR_HOST_CAPACITY_UNKNOWN")
+        else:
+            need = math.ceil((agent_bytes + overhead_bytes) / 1024**2) * 1024**2
+            # Leave a quarter of available memory outside the Harness proposal.
+            ceiling = min(total, int(available_ram_bytes * 0.75))
+            cpu = min(cores, cpu_quota)
+            if need <= 0 or need > ceiling or cpu <= 0:
+                reasons.append("HARDWARE_CAPACITY_INSUFFICIENT")
+            else:
+                limits = ResourceLimits(cpu_cores=float(cpu), ram_bytes=need)
+                reasons.append("WORKLOAD_PLUS_OVERHEAD_ESTIMATE_REQUIRES_RUNTIME_VALIDATION")
+        return ResourceProposal(
+            host_sha256=content_hash(host.model_dump(mode="json")),
+            limits=limits,
+            available_ram_bytes=available_ram_bytes,
+            host_ram_bytes=total,
+            estimated_agent_bytes=agent_bytes,
+            supervisor_collector_bytes=overhead_bytes,
+            reasons=tuple(reasons),
+        )
+
+    @staticmethod
+    def bind_agent(
+        specification: ContainerHarnessSpecification,
+        agent: AgentProfile,
+        *,
+        model_files: dict[str, str] | None = None,
+        model_root: Path | str | None = None,
+        io_contract: dict[str, str] | None = None,
+    ) -> AgentBinding:
+        """Source-bound static attachment. Does not materialize or execute the Agent."""
+        from adaptive_agent_harness.contracts.campaign import AgentBinding
+
+        specification = ContainerHarnessSpecification.model_validate_json(
+            specification.model_dump_json()
+        )
+        agent = AgentProfile.model_validate_json(agent.model_dump_json())
+        models = model_files or {}
+        if (
+            specification.agent_id != agent.agent_id
+            or specification.agent_source_sha256 != agent.source.content_sha256
+            or specification.source_files != agent.source.file_hashes
+        ):
+            raise ValueError("AGENT_BINDING_SOURCE_MISMATCH")
+        if models:
+            from pathlib import Path
+
+            model_root = str(Path(model_root or agent.source.root).absolute())
+        return AgentBinding(
+            agent_source_sha256=agent.source.content_sha256,
+            hardware_sha256=specification.input_fingerprints["target"],
+            specification_sha256=content_hash(specification.model_dump(mode="json")),
+            argv=specification.argv,
+            source_files=specification.source_files,
+            model_files=models,
+            model_root=str(model_root) if model_root else None,
+            io_contract=io_contract or {},
+        )
+
+    def plan_hardware(
+        self,
+        agent: AgentProfile,
+        target: TargetProfile,
+        *,
+        compatibility: EvidenceCompatibilityReport | None = None,
+    ) -> HardwareHarnessPlan:
+        """Pure static review, separate from generate() and all executable specifications."""
+        agent = AgentProfile.model_validate_json(agent.model_dump_json())
+        target = TargetProfile.model_validate_json(target.model_dump_json())
+        engine = CompatibilityEngine()
+        if compatibility is not None:
+            engine.validate_evidence(agent, target, compatibility)
+        report = engine.assess_evidence(agent, target)
+        options = []
+        limits, ceilings = {}, {}
+
+        def option(field, areas, proposed, constraint):
+            checks = [c for c in report.checks if c.check.area in areas]
+            verdict = next(
+                v
+                for v in (V.UNSUPPORTED, V.UNKNOWN, V.ADAPT_REQUIRED, V.FIT)
+                if any(c.check.verdict == v for c in checks)
+            )
+            options.append(
+                HarnessPlanningOption(
+                    field=field,
+                    verdict=verdict,
+                    proposed_value=proposed,
+                    constraint=constraint,
+                    check_ids=tuple(c.check_id for c in checks),
+                    reason="; ".join(dict.fromkeys(c.check.reason for c in checks)),
+                    expected_impact="Compatibility review only; runtime sufficiency and performance effect are unmeasured",
+                    risks=(
+                        "Static evidence may be incomplete; permissions and execution remain unapproved",
+                    ),
+                    validation_conditions=(
+                        "Revalidate source, report and Target fingerprints before any later materialization",
+                        "Obtain exact input, security, resource and execution approval; validate functional equivalence",
+                    ),
+                )
+            )
+
+        for field, required_field, area, kind in (
+            ("cpu_cores", "min_cpu_cores", "cpu_capacity", PlanningField.CPU),
+            ("ram_bytes", "min_ram_bytes", "ram_capacity", PlanningField.MEMORY),
+        ):
+            capacity = getattr(target.hardware.resources, field).value
+            simulated = getattr(target.simulated_limits, field) if target.simulated_limits else None
+            ceiling = (
+                min(v for v in (capacity, simulated) if v is not None)
+                if capacity is not None
+                else None
+            )
+            required = getattr(agent.requirements, required_field).value
+            if ceiling is not None:
+                ceilings[field] = ceiling
+            # A simulated limit cannot create missing physical capacity. No guessed defaults.
+            proposed = (
+                required
+                if required is not None and ceiling is not None and required <= ceiling
+                else None
+            )
+            if report.report.verdict == V.UNSUPPORTED:
+                proposed = None
+            if proposed is not None:
+                limits[field] = proposed
+            option(
+                kind,
+                (area, area + ":simulation", area + ":simulation_capacity"),
+                proposed,
+                "Explicit declared minimum within physical and simulated Target ceilings; not a measured optimum",
+            )
+
+        versions = []
+        specifier = agent.requirements.python_specifier.value
+        if specifier is not None:
+            for runtime in target.runtimes:
+                if (
+                    runtime.name.lower() == "python"
+                    and runtime.available.value is True
+                    and runtime.version.value
+                ):
+                    try:
+                        if Version(runtime.version.value) in SpecifierSet(specifier):
+                            versions.append(runtime.version.value)
+                    except InvalidVersion:
+                        pass  # Existing compatibility check keeps invalid versions UNKNOWN.
+        versions = tuple(sorted(set(versions)))
+        option(
+            PlanningField.PYTHON,
+            ("python_runtime",),
+            versions[0] if len(versions) == 1 else None,
+            specifier or "Python runtime requirement UNKNOWN; do not select latest",
+        )
+        for field, area in ((PlanningField.GPU, "gpu"), (PlanningField.CUDA, "cuda")):
+            option(
+                field,
+                (area,),
+                getattr(agent.requirements, area + "_required").value,
+                "Requirement declaration only; no device or privilege grant",
+            )
+        option(
+            PlanningField.DEPENDENCIES,
+            ("dependencies", "observation:DEPENDENCY"),
+            None,
+            "Resolve actual distribution metadata, markers, extras, ABI and hashes through PortingManager.resolve_hardware_environment; no version substitution",
+        )
+        mode = agent.requirements.execution_mode.value
+        option(
+            PlanningField.EXECUTION,
+            ("deployment", "docker_cli", "docker_access"),
+            mode.value if mode else None,
+            "Declared execution mode only; host availability, sandbox and approval require separate validation; VM remains outside executable Harness support",
+        )
+        connection_areas = tuple(
+            "observation:" + kind
+            for kind in (
+                "DATA_INPUT",
+                "DATA_OUTPUT",
+                "DATA_PIPELINE",
+                "EXTERNAL_API",
+                "EXTERNAL_SERVICE",
+                "TOOL",
+                "MODEL_ARTIFACT",
+                "LOG_OUTPUT",
+                "FILESYSTEM",
+                "NETWORK",
+                "ENVIRONMENT",
+            )
+        )
+        option(
+            PlanningField.CONNECTIONS,
+            connection_areas,
+            None,
+            "Porting Manager must bind approved adapters, data, artifacts and endpoints; no access inferred from syntax",
+        )
+        option(
+            PlanningField.SECURITY,
+            ("observation:NETWORK", "observation:FILESYSTEM", "observation:TOOL"),
+            None,
+            "Network none, nonprivileged execution, no new mounts, devices, capabilities or Docker socket; obtain exact policy review",
+        )
+        return HardwareHarnessPlan(
+            compatibility=report,
+            options=tuple(options),
+            resource_limits=ResourceLimits(**limits) if limits else None,
+            resource_ceiling=ResourceLimits(**ceilings) if ceilings else None,
+            python_versions=versions,
+        )
+
+    def validate_hardware_plan(
+        self, agent: AgentProfile, target: TargetProfile, plan: HardwareHarnessPlan
+    ) -> None:
+        plan = HardwareHarnessPlan.model_validate_json(plan.model_dump_json())
+        expected = self.plan_hardware(agent, target)
+        if content_hash(plan.model_dump(mode="json")) != content_hash(
+            expected.model_dump(mode="json")
+        ):
+            raise ValueError("HARNESS_PLANNING_CONTEXT_MISMATCH")
+
+    @staticmethod
+    def requirement_analysis(agent: AgentProfile) -> RequirementAnalysis:
+        return requirement_analysis_for(agent)
+
     def generate(
         self,
         agent: AgentProfile,
@@ -125,7 +453,7 @@ class HarnessSpecificationGenerator:
                 "UNSUPPORTED", "VM execution requirements are outside container generation scope"
             )
         effective_agent = AgentProfile.model_validate(
-            {**agent.model_dump(), "requirements": requirements}
+            {**agent.model_dump(), "requirements": requirements, "requirement_analysis": None}
         )
         engine = CompatibilityEngine()
         reports = (
@@ -278,6 +606,20 @@ class HarnessSpecificationGenerator:
             )
         if not request.source_files:
             unknowns.append("Agent source payload missing; package is preparation material only")
+        if agent.requirement_analysis is not None:
+            analysis = self.requirement_analysis(agent)
+            unknowns.append(
+                "Requirement evidence STATIC_ONLY: "
+                + content_hash(analysis.model_dump(mode="json"))
+            )
+            unknowns.append(
+                "Requirement necessity, external connections and execution remain unverified"
+            )
+            for name, digest in request.source_files.items():
+                if name in analysis.analyzed_files and analysis.analyzed_files[name] != digest:
+                    raise HarnessError(
+                        "SOURCE_VERSION_MISMATCH", "Payload conflicts with requirement evidence"
+                    )
         for name, digest in request.source_files.items():
             if name in agent.source.file_hashes and agent.source.file_hashes[name] != digest:
                 raise HarnessError(
@@ -361,6 +703,7 @@ class HarnessSpecificationGenerator:
             }
         )
         return ContainerHarnessSpecification(
+            placement=request.placement,
             data_requirement=request.data_requirement,
             created_at=request.created_at,
             harness_id=uuid5(NAMESPACE_URL, "adaptive-harness:" + identity),
@@ -392,6 +735,7 @@ class HarnessSpecificationGenerator:
             allowed_host_paths=request.allowed_host_paths,
             mounts=request.mounts,
             source_files=request.source_files,
+            support_files=request.support_files,
             source_complete=request.source_complete,
             installation=request.installation,
             operational_requirements=requirements,

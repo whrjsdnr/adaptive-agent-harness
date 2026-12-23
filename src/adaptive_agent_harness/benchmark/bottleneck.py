@@ -25,11 +25,36 @@ class BottleneckAnalyzer:
         min_throughput: float | None = None,
         queue_depth_limit: float | None = None,
     ) -> tuple[BottleneckFinding, ...]:
+        return self._analyze(
+            results,
+            runtimes=runtimes,
+            max_latency_seconds=max_latency_seconds,
+            max_data_delay_seconds=max_data_delay_seconds,
+            min_throughput=min_throughput,
+            queue_depth_limit=queue_depth_limit,
+            evidence=EvidenceKind.MEASURED,
+        )
+
+    def analyze_simulated(
+        self, results: Sequence[BenchmarkResult]
+    ) -> tuple[BottleneckFinding, ...]:
+        """Fixture metrics only. Never interpret mock values as OS OOM/timeout observations."""
+        return self._analyze(results, evidence=EvidenceKind.SIMULATED)
+
+    def _analyze(
+        self,
+        results,
+        *,
+        evidence,
+        runtimes=(),
+        max_latency_seconds=None,
+        max_data_delay_seconds=None,
+        min_throughput=None,
+        queue_depth_limit=None,
+    ):
         results = tuple(BenchmarkResult.model_validate_json(r.model_dump_json()) for r in results)
         measured = tuple(
-            r
-            for r in results
-            if r.execution_evidence == EvidenceKind.MEASURED and not r.conditions.warmup
+            r for r in results if r.execution_evidence == evidence and not r.conditions.warmup
         )
         runtime_map = {
             r.run_id: RuntimeRecord.model_validate_json(r.model_dump_json()) for r in runtimes
@@ -50,9 +75,7 @@ class BottleneckAnalyzer:
 
         for result in measured:
             values = {
-                m.name: m
-                for m in result.metrics
-                if m.evidence == EvidenceKind.MEASURED and m.value is not None
+                m.name: m for m in result.metrics if m.evidence == evidence and m.value is not None
             }
             if (
                 "cpu_percent_sample_mean" in values
@@ -142,7 +165,7 @@ class BottleneckAnalyzer:
                 (signature(result), result.harness_id, result.harness_sha256), []
             ).append(result)
         for group in groups.values():
-            for key, summary in summarize(group).items():
+            for key, summary in summarize(group, _evidence=evidence).items():
                 if summary.count >= 3 and (summary.coefficient_variation or 0) > 0.1:
                     output.append(
                         BottleneckFinding(
@@ -152,7 +175,7 @@ class BottleneckAnalyzer:
                                 m
                                 for r in group
                                 for m in r.metrics
-                                if m.name == key and m.evidence == EvidenceKind.MEASURED
+                                if m.name == key and m.evidence == evidence
                             ),
                             possible_causes=(
                                 "Host interference, workload variation, or measurement noise",

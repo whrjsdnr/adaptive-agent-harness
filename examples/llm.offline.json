@@ -1,0 +1,15 @@
+{
+  "provider": "ollama",
+  "model": "select-a-reviewed-local-model",
+  "network_enabled": false,
+  "free_usage_confirmed": false,
+  "tools_supported": false,
+  "structured_output_supported": false,
+  "timeout_seconds": 30,
+  "max_output_tokens": 1024,
+  "max_session_tokens": 32000,
+  "max_daily_requests": 10,
+  "max_steps": 8,
+  "max_tool_calls": 12,
+  "max_session_seconds": 300
+}

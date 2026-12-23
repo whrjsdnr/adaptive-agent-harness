@@ -1,11 +1,14 @@
 """Container preparation contracts; no image build or execution is performed."""
 
+import io
 import re
+import tokenize
 from enum import StrEnum
 from pathlib import PurePosixPath
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
+from packaging.version import InvalidVersion, Version
 from pydantic import AfterValidator, Field, StrictBool, StringConstraints, model_validator
 
 from .base import SHA256, Contract, EvidenceKind, Fact, PositiveInteger, Text
@@ -14,9 +17,8 @@ from .incubation import HarnessSpecification
 from .profiles import CompatibilityReport, OperationalRequirements, ResourceLimits, TargetKind
 
 
-def reject_credentials(value: str) -> str:
-    """Reject common credential forms without putting their values in diagnostics."""
-    patterns = (
+def _credential_patterns() -> tuple[str, ...]:
+    return (
         r"-----BEGIN (?:[A-Z ]+)?(?:PRIVATE KEY|CERTIFICATE)-----",
         r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b",
         r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b",
@@ -26,9 +28,38 @@ def reject_credentials(value: str) -> str:
         r"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|token|client[_-]?secret|password|aws_secret_access_key)"
         r"[\"']?\s*[=:]\s*[\"']?[A-Za-z0-9_+/=-]{16,}",
     )
-    if any(re.search(pattern, value) for pattern in patterns):
+
+
+def reject_credentials(value: str) -> str:
+    """Reject common credential forms without putting their values in diagnostics."""
+    if any(re.search(pattern, value) for pattern in _credential_patterns()):
         raise ValueError("Suspected credential content is forbidden")
     return value
+
+
+def reject_packaging_content(path: str, data: bytes) -> None:
+    """Python identifiers are expressions, not literal credential values. No code runs."""
+    text = data.decode("utf-8", errors="replace")
+    if PurePosixPath(path).suffix not in (".py", ".pyi"):
+        reject_credentials(text)
+        return
+    # Strong credential shapes remain forbidden even in comments and string literals.
+    if any(re.search(p, text) for p in _credential_patterns()[:-1]):
+        raise ValueError("Suspected credential content is forbidden")
+    lines = [list(line) for line in text.splitlines(keepends=True)]
+    sensitive = re.compile(
+        r"(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|token|client[_-]?secret|password|aws_secret_access_key)"
+    )
+    try:
+        for token in tokenize.generate_tokens(io.StringIO(text).readline):
+            if token.type == tokenize.NAME and not sensitive.fullmatch(token.string):
+                row, start = token.start
+                end = token.end[1]
+                lines[row - 1][start:end] = " " * (end - start)
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        reject_credentials(text)
+        return
+    reject_credentials("".join("".join(line) for line in lines))
 
 
 def reject_sensitive_text(value: str) -> str:
@@ -72,7 +103,14 @@ def relative_source_path(value: str) -> str:
         or ".." in path.parts
         or "\\" in value
         or any(p in forbidden or p.startswith(".env") for p in path.parts)
-        or path.name.lower().startswith(("id_rsa", "id_ed25519", "credentials", "secrets", "token"))
+        or path.name.lower().startswith(("id_rsa", "id_ed25519"))
+        or (
+            path.name.lower().startswith(("credentials", "secrets", "token"))
+            and not (
+                path.suffix in (".py", ".pyi", ".h", ".hpp", ".c", ".cc", ".cpp", ".rs")
+                and path.stem.isidentifier()
+            )
+        )
         or path.suffix.lower() in (".pem", ".key", ".crt", ".cer", ".p12", ".pfx", ".sock")
     ):
         raise ValueError("Expected a safe relative source path without private files")
@@ -210,9 +248,28 @@ class DependencyInstallation(Contract):
     mode: InstallationMode = InstallationMode.UNRESOLVED
     python_executable: SafeText | None = None
     requirements_file: SourcePath | None = None
+    resolved_requirements: tuple[SafeText, ...] = Field(
+        default=(), max_length=256, exclude_if=lambda value: not value
+    )
 
     @model_validator(mode="after")
     def explicit_installer(self) -> Self:
+        if self.resolved_requirements:
+            if self.mode != InstallationMode.PROJECT:
+                raise ValueError("Resolved installation is supported only for PROJECT")
+            names = []
+            for requirement in self.resolved_requirements:
+                if not re.fullmatch(
+                    r"[A-Za-z0-9][A-Za-z0-9._-]*==[A-Za-z0-9][A-Za-z0-9.!+_-]*", requirement
+                ):
+                    raise ValueError("Resolved requirements must be exact package versions")
+                try:
+                    Version(requirement.split("==")[1])
+                except InvalidVersion:
+                    raise ValueError("Resolved package version is invalid") from None
+                names.append(re.sub(r"[-_.]+", "-", requirement.split("==")[0]).lower())
+            if len(names) != len(set(names)):
+                raise ValueError("Resolved requirements must identify unique packages")
         if self.mode in (InstallationMode.REQUIREMENTS, InstallationMode.PROJECT):
             if self.python_executable is None or not re.fullmatch(
                 r"[A-Za-z0-9_./-]+", self.python_executable
@@ -229,7 +286,30 @@ class DependencyInstallation(Contract):
         return self
 
 
+class ContainerPlacement(Contract):
+    """Opt-in, specification-bound placement; no host mount or execution authority."""
+
+    cpu_affinity: tuple[Annotated[int, Field(ge=0, strict=True)], ...] = Field(
+        default=(), max_length=256
+    )
+    scratch_bytes: Annotated[int, Field(ge=0, le=64 * 1024**2, strict=True)] = 0
+
+    @model_validator(mode="after")
+    def unique_cpus(self) -> Self:
+        if tuple(sorted(set(self.cpu_affinity))) != self.cpu_affinity:
+            raise ValueError("CPU affinity must be sorted and unique")
+        return self
+
+    def tmpfs_options(self, uid: int, gid: int) -> dict[str, str]:
+        if not self.scratch_bytes:
+            return {}
+        return {
+            "/work": f"rw,noexec,nosuid,nodev,size={self.scratch_bytes},mode=0700,uid={uid},gid={gid}"
+        }
+
+
 class ContainerHarnessRequest(Contract):
+    placement: ContainerPlacement | None = Field(default=None, exclude_if=lambda v: v is None)
     data_requirement: DataRequirement | None = Field(default=None, exclude_if=lambda v: v is None)
     image: BaseImage
     argv: tuple[SafeText, ...] = ()
@@ -242,6 +322,9 @@ class ContainerHarnessRequest(Contract):
     allowed_host_paths: tuple[HostPath, ...] = ()
     mounts: tuple[BindMount, ...] = ()
     source_files: dict[SourcePath, SHA256] = Field(default_factory=dict)
+    support_files: dict[SourcePath, SHA256] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
     source_complete: Fact[StrictBool] = Field(default_factory=Fact)
     installation: DependencyInstallation = Field(default_factory=DependencyInstallation)
     version: SafeText = "baseline-1"
@@ -249,6 +332,24 @@ class ContainerHarnessRequest(Contract):
 
     @model_validator(mode="after")
     def no_shell_entrypoint(self) -> Self:
+        if any(
+            PurePosixPath(name).parts[0] == "dependency-lock.txt" for name in self.support_files
+        ):
+            raise ValueError("Harness support files cannot replace the dependency lock")
+        if self.placement is not None:
+            limits = self.resource_limits
+            if limits is None or limits.cpu_cores is None or limits.ram_bytes is None:
+                raise ValueError("Placement requires explicit resource limits")
+            if self.placement.cpu_affinity and len(self.placement.cpu_affinity) < limits.cpu_cores:
+                raise ValueError("CPU affinity cannot undersubscribe the CPU quota")
+            if self.placement.scratch_bytes:
+                if (
+                    self.security.read_only_rootfs_compatible.value is not True
+                    or self.working_directory.value != "/work"
+                    or self.placement.scratch_bytes > limits.ram_bytes // 4
+                    or any(m.target == "/work" for m in self.mounts)
+                ):
+                    raise ValueError("Scratch requires read-only rootfs and private bounded /work")
         if self.argv:
             executable = PurePosixPath(self.argv[0]).name.lower()
             if executable in (
@@ -285,6 +386,7 @@ class StaticReadiness(StrEnum):
 
 
 class ContainerHarnessSpecification(HarnessSpecification):
+    placement: ContainerPlacement | None = Field(default=None, exclude_if=lambda v: v is None)
     data_requirement: DataRequirement | None = Field(default=None, exclude_if=lambda v: v is None)
     schema_version: Literal["1.1"] = "1.1"
     host_id: UUID
@@ -301,6 +403,9 @@ class ContainerHarnessSpecification(HarnessSpecification):
     allowed_host_paths: tuple[HostPath, ...]
     mounts: tuple[BindMount, ...]
     source_files: dict[SourcePath, SHA256]
+    support_files: dict[SourcePath, SHA256] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
     source_complete: Fact[StrictBool]
     installation: DependencyInstallation
     operational_requirements: OperationalRequirements
@@ -333,6 +438,7 @@ class ContainerHarnessSpecification(HarnessSpecification):
             raise ValueError("Static readiness cannot hide uncertainty")
         ContainerHarnessRequest.model_validate(
             {
+                "placement": self.placement,
                 "image": self.image,
                 "data_requirement": self.data_requirement,
                 "argv": self.argv,
@@ -345,6 +451,7 @@ class ContainerHarnessSpecification(HarnessSpecification):
                 "allowed_host_paths": self.allowed_host_paths,
                 "mounts": self.mounts,
                 "source_files": self.source_files,
+                "support_files": self.support_files,
                 "source_complete": self.source_complete,
                 "installation": self.installation,
                 "version": self.version,

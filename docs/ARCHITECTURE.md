@@ -1,5 +1,50 @@
 # 모듈별 책임과 인터페이스
 
+Phase 16 [실제 Agent 경계](PHASE16_REAL_AGENT.md)는 같은 등록/분석/Builder/Porting/
+SQLite/조회 경로를 재사용한다. 개발 캐시는 분석·등록에서 함께 제외하고 Lock을 원본
+지문에 결합한다. 별도 Agent 생성기나 실행 권한을 추가하지 않는다.
+
+Phase 15 [사용자 입력 흐름](PHASE15_USER_ONBOARDING.md)은 `onboarding_cli`와 기존
+TUI가 공통 `orchestration.user_incubation`을 호출한다. 새 Core/Builder/저장소를
+만들지 않고 기존 PortingManager.onboard_agent와 USER_INCUBATION_V1 SQLite
+payload를 사용한다. 조회·정적 생성·실제 실행 권한은 분리한다.
+
+Phase 14 [시뮬레이션 부화 연결](PHASE14_SIMULATION_INCUBATION.md)은
+`contracts.simulation_incubation` → 기존 Core/Generator/Map inspector/Porting →
+`orchestration.simulation_incubation`과 기존 SQLite/strict evaluator/TUI를 연결한다.
+Simulation 지문은 기존 DataPipeline 지문과 분리해 비교 signature에 포함하고,
+조회·계획은 Docker/Agent 실행 권한을 만들지 않는다. Managed 실행 정책은 유지한다.
+
+Phase 8B의 `IntegratedHarnessPlatform`은 기존 Host FIFO·ManagedBaselineHandle·Collector·SQLite를 합성한다. `HostBaselineRunner`를 기존 CandidateExecutor에 주입하므로 Porting 또는 Incubation이 예약을 우회하지 않는다. `REAL_PLATFORM_V1` payload와 기존 SIMULATED JSON을 구분하고, 승인 intent와 Receipt를 자원 반환 전에 기록한다. 상세 호출 방향·복구·승인/검증 한계는 [통합 명세](PHASE8B_INTEGRATION.md)를 따른다.
+
+Phase 8A의 [실제 실행 기반](PHASE8A_REAL_EXECUTION.md)은 기존 BaselineRunner의 선택적 lifecycle/고정 Run ID와 DockerCLI의 상속 정책 Adapter를 HostHarnessManager Handle로 연결한다. 기존 Mock 중앙 관리·영속 복원·CLI를 실제 실행 엔진으로 바꾸지 않는다. 승인/명세/구현/이미지 지문, private intent/결과, 종료·정리 확인 후 예약 반환을 요구한다. 실제 Docker Fixture는 별도 승인 대기이며 SOC 설치/동등성 증거는 아니다.
+
+Phase 7L의 [로컬 CLI](PHASE7L_LOCAL_CLI.md)는 기존 SQLite 저장소의 선택적 RO 모드와 CentralHarnessManager.inspect_read_only를 사용한다. 기존 공개 중앙 조회를 기록된 Clock의 메모리 projection으로 호출하고 checkpoint/복구/실행은 하지 않는다. DELETE journal writer와의 수명 잠금 충돌은 BUSY로 거절하며 라이브 동시 조회를 주장하지 않는다.
+
+Phase 7K의 [아키텍처·보안 경계 검토](PHASE7K_ARCHITECTURE_REVIEW.md)는 기존 책임/계약을 유지하며 미확인 전달 보존과 Mock 후보의 Run별 CPU 예산 검사를 보완했다. Storage 의존 방향·영속 검증 비용·실제 서버 인수 항목은 기술 부채/미검증으로 분리한다. Phase 6A 설치 BLOCKED/전체 INCONCLUSIVE는 유지한다.
+
+Phase 7J는 기존 Host FIFO·Collector·SQLite를 재사용해 단일 Host의 Harness Registry·중앙 Python 조회·Harness별 위험/신선도 집계를 추가했다. [중앙 관리 명세](PHASE7J_CENTRAL_MANAGEMENT.md)의 Mock/공유 예약·종료 미확인 보존 경계를 따른다. 실제 서버·SOC·분산 통신 검증이 아니며 Phase 6A 설치 BLOCKED/전체 INCONCLUSIVE를 유지한다.
+
+Phase 7I는 기존 Host/FIFO·보고·MockWorkflow에 선택적 SQLite 저장·재시작 복원·명시적 전달 조정을 추가했다. [영속 상태·복원 명세](PHASE7I_PERSISTENT_RECOVERY.md)의 단일 소유자/Mock 범위를 따른다. 활성 Run은 UNKNOWN과 예약을 보존하고 자동 재실행하지 않는다. Audit 체인 검사는 로컬 저장 무결성에 한하며 실제 SOC Audit 인증을 의미하지 않는다. Phase 6A 설치 BLOCKED/전체 INCONCLUSIVE를 유지한다.
+
+Phase 7H는 기존 IncubationEngine·가설/후보 계획·비교 정책을 명시적 SIMULATED 경로로 재사용하고, 선택 결과를 Phase 7G Porting/FIFO/보안 보고까지 연결했다. [Phase 7H 명세](PHASE7H_MOCK_OPTIMIZATION.md)의 예산·원본 보호·새 요청 검토를 따른다. MOCK_ACCEPTED는 실제 ACCEPTED/실행 승인이 아니며 Phase 6A 설치 BLOCKED/전체 INCONCLUSIVE를 유지한다.
+
+Phase 7G는 기존 분석·Hardware/Porting 계획·FIFO·Mock SOC·중앙 주기 수신을 하나의 호출자 구동 Mock 워크플로로 연결했다. [Phase 7G 명세](PHASE7G_MOCK_E2E.md)의 단계별 지문·고정 Fixture·가상 Clock·실패/정리 경계를 따른다. Mock 완료도 실제 실행 승인이나 VERIFIED가 아니며 Phase 6A 설치 BLOCKED/전체 INCONCLUSIVE를 유지한다.
+
+Phase 7F는 기존 SOC 보고 검증을 재사용해 가상 Clock 기반 주기 수집·로컬 Envelope/Ack/Nack·중복/누락·제한된 재전송·메모리 Audit와 Host 조회를 연결했다. [Phase 7F 명세](PHASE7F_CENTRAL_REPORTING.md)의 Mock/단일 프로세스 범위다. 보고 실패·STALE·불명 전달은 Agent 실행이나 자원 반환을 유발하지 않으며 실제 인증 통신·영속 보관은 미검증이다. Phase 6A 설치 BLOCKED/전체 INCONCLUSIVE를 유지한다.
+
+Phase 7E는 SOC Runtime Adapter Port·SecurityReport 계약·제한된 메모리 수신함과 Host FIFO 조회 연결을 구현했다. Mock/SIMULATED와 실제 관측을 구분하며 보고서가 실행 승인·보안 판정·자원 반환을 수행하지 않는다. [Phase 7E 명세](PHASE7E_SOC_REPORTS.md)의 읽기 전용/Mock 범위를 따른다. 실제 SOC 연결은 미검증이며 Phase 6A 설치 BLOCKED/전체 INCONCLUSIVE를 유지한다.
+
+Phase 7D는 기존 HostHarnessManager에 단일 호스트 FIFO·공유 자원 예약·취소·상태 전이를 추가했다. 가용량 UNKNOWN과 종료 미확인 예약을 보존하고, 승인된 handle 경계와 기존 API를 유지한다. [Phase 7D 명세](PHASE7D_HOST_FIFO.md)의 메모리/Mock 범위를 따른다. 실제 SOC/서버 실행 검증이 아니며 Phase 6A BLOCKED/INCONCLUSIVE는 유지한다.
+
+Phase 7C는 기존 Porting 연결 계획에 8종 Connection Contract·명시 binding·지문 검증·환경 차이 비교와 메모리 기반 Mock 검증을 추가했다. 인증/스키마/필수 여부의 UNKNOWN을 보존하며 Mock 성공은 실제 연결·권한·승인이 아니다. [Phase 7C 명세](PHASE7C_CONNECTIONS.md)를 따른다. Phase 6A 설치 BLOCKED/전체 INCONCLUSIVE와 기존 API·기록을 유지한다.
+
+Phase 7B는 기존 Compatibility·Harness·Candidate Planner·Porting Manager를 확장하여 Evidence/Target 지문에 결합된 정적 Hardware 후보·적응 검토·연결 계획을 제공한다. UNKNOWN·자원 부족을 보존하고 실행/권한/성능 개선을 자동 승인하지 않는다. [Phase 7B 명세](PHASE7B_HARDWARE_PLANNING.md)와 실행 검증의 구분을 따른다. Phase 6A BLOCKED/INCONCLUSIVE는 유지한다.
+
+Phase 7A는 선택적인 `AgentAnalyzer.analyze(..., include_requirement_analysis=True)`와 source-bound 공통 요구사항 보고서, Harness/Porting/Planner 조회·검토 연결을 구현했다. 정적 구문·추정·명시 선언·UNKNOWN을 구분하며 실행/필수 자원·연결 권한으로 승격하지 않는다. 기본 API/legacy JSON·소스 지문은 유지한다. [Phase 7A 명세](PHASE7A_REQUIREMENTS.md)를 따른다. Phase 6A 설치 BLOCKED/INCONCLUSIVE와 기존 기록은 유지한다.
+
+현재 개발 순서와 검증 단계는 [로컬 기능 우선 전략](LOCAL_FEATURE_FIRST.md)을 따른다. 기존 계약·Incubation/Porting 책임·승인·원본 보존 경계는 유지한다. WSL2/RAM 약 8GB에서는 단위·계약·Mock 통합을 우선하고 실제 SOC 설치·추론·동등성·서버 동시 실행/성능은 별도 인수한다. 최소 FIFO는 Phase 7D, SecurityReport·로컬 Mock 수신은 Phase 7E에서 구현했다. Phase 7F에서 caller-driven 주기 수집·In-memory Transport·중앙 Mock 수신/Audit를 추가했다. Phase 7I의 SQLite 로컬 Mock 보관과 실제 SOC/중앙 서비스·인증 통신 인수를 구분한다. 설치 BLOCKED / Phase 6A INCONCLUSIVE는 유지한다.
+
 ## 1. 설계 수준과 선택
 
 공통 계약·분석·Harness 패키징과 Phase 4 실행, Phase 5A~5B 데이터 파이프라인·비교·병목 가설·실험 계획을 구현했다. Simulator는 요구사항·Capability·선택적 Adapter·Mock에 한정한다. Phase 5C~5D는 exact 승인된 구조화 Patch·실제 후보 실행·평가·제한 반복과 명시적 Porting Manager를 구현했다. 사용자 Agent·목표 장비·Scheduler·보안 실제 연동·Porting Lite 전체 기능·Agent 코드 변경 승인은 후속 범위다. 과거 IncubationSession 기록 계약과 신규 실행 계약을 별도로 유지한다.
@@ -52,6 +97,10 @@ flowchart TD
 
 시간 제한·네트워크 호출은 어댑터에서 처리한다. 실행은 취소 가능한 작업으로 다루고, 구현 시 동기/비동기 호출 형태를 한 방식으로 통일한다. 로컬 파일 저장과 단일 조정자에서 시작하여 분산 메시지 버스는 도입하지 않는다.
 
+Phase 7E의 read-only SOC Port는 `porting/soc_runtime.py`, 보고 계약은 `contracts/security_report.py`,
+Host 연동/메모리 수신은 `orchestration/security_reports.py`에 있다. 위 `security.review`는 향후 설계이며
+실행 판정 구현은 아니다. Mock 보고 수신은 기존 승인/정책을 대체하지 않는다. [SOC 보고 명세](PHASE7E_SOC_REPORTS.md)를 따른다.
+
 ## 4. 공통 데이터 계약
 
 모든 계약에는 `schema_version`을 둔다. 실행·후보·이벤트는 UUID 식별자, UTC 시각, 상위 요청 ID를 포함한다. 측정값은 값·단위·출처·수집 시각을 묶고 미측정은 `null`로 둔다. 경계 입력은 알 수 없는 필드를 거부한다. 확장이 필요한 Agent 메타데이터는 명시적 `metadata` 필드로 제공한다.
@@ -95,13 +144,15 @@ evaluating -> proposing | completed | inconclusive
 
 최적화 단계는 변경 가능 필드를 명시하되, 실제 근거에서 가설을 선택한다. 후보 중복은 부모 Harness·정규화 diff·평가 계획 해시로 감지한다. 동일 Agent 유형이라도 관측이 다르면 후보가 달라질 수 있어야 한다. 기존 Harness가 목표를 충족하면 변경 없이 종료할 수 있다.
 
-## 6. 최소 Scheduler 설계
+## 6. 최소 Scheduler 설계와 Phase 7D 구현
 
-`JobSpec`은 Harness·RunRequest 참조, CPU·RAM·GPU 슬롯 요구, timeout, `exclusive_benchmark`를 포함한다. 기본 동시성은 1이고, FIFO 선두 작업의 자원이 확보될 때 실행한다. 후순위 우회·선점은 하지 않는다. 호스트 총량을 넘는 요청은 대기시키지 않고 `RESOURCE_UNSATISFIABLE`로 거절한다.
+Phase 7D는 기존 HostHarnessManager와 ResourceLimits를 확장해 단일 호스트 메모리 FIFO를 구현했다. HarnessQueueRequest는 요청/Run/Harness ID와 명시 CPU/RAM을 갖고, 기본 동시성은 1이다. 선두 자원 부족/UNKNOWN이면 우회하지 않고 기다리며 구성 상한 초과는 등록 전에 거절한다. 대기열과 보존 이력에도 한도를 둔다.
 
-예약 획득·해제는 단일 잠금 아래 처리한다. 실행 완료·실패·timeout·취소 시 `finally` 경로로 반환한다. 독점 벤치마크는 다른 실행이 없는 상태에서 시작하고 이후 작업을 막는다. 취소 요청과 실행 종료의 경쟁은 최종 상태 한 번만 기록하는 방식으로 처리한다.
+예약·상태는 한 잠금에서 갱신하고 외부 start/stop은 잠금 밖에서 실행한다. 직접 실행과 큐 실행이 같은 장부를 사용한다. 실제 가용 managed pool과 물리 HostProfile/구성 capacity는 별개다. 종료 확인 후에만 예약을 반환하며, UNKNOWN/종료 미확인은 예약을 유지한다. 무조건 finally 반환을 하지 않는다. 취소/종료 경합과 중복 해제를 방지한다.
 
-상태 전이는 `queued -> running -> succeeded/failed/cancelled`, `queued -> cancelled`다. 프로세스 재시작 시 기존 running 기록을 성공으로 간주하지 않는다. 기본 MVP는 상태를 `interrupted` 원인의 failed로 조정하고, 잔여 컨테이너를 조회·정리한 뒤 사용자가 새 실행을 등록하도록 한다. 자동 복구·중복 실행은 제외한다.
+상태는 QUEUED → RESERVED → STARTING → RUNNING → COMPLETED/FAILED 및 확인된 CANCELLED다. 종료 미확인은 STARTING/RUNNING + UNCONFIRMED로 남는다. 기존 runtime 조회의 UNKNOWN·STOPPED·FINISHED는 유지한다. 실제 실행/종료는 승인 완료 handle·신뢰된 observer 경계이며, 큐가 승인·권한을 만들지 않는다.
+
+Phase 7I에서 선택적 SQLite Mock 상태/예약/전달 복원을 추가했다. 전체 MVP 설계의 GPU 슬롯·exclusive_benchmark·watchdog, 실제 프로세스/잔여 컨테이너 복구는 후속이다. Phase 7D는 자동 복구/재실행·분산 조정·실제 서버 성능을 구현/검증하지 않는다. JSON은 조회 snapshot이며 live handle을 복원하지 않는다. [API·보안 경계·Mock 검증](PHASE7D_HOST_FIFO.md)을 따른다.
 
 ## 7. 보안 하부 Agent 계약
 
@@ -221,6 +272,69 @@ SimulatorRequirement/Capability/Response는 순수 계약이며 선택적 capabi
 
 ## 16. Phase 5C~5D Incubation / Porting 경계
 
+Phase 6A 독립 환경은 `contracts/environment` → `porting/dependencies, provisioning` → 고정된 `runtime/provisioning` 또는 기존 DockerCLI 경로로 준비한다. PortingManager가 정적 요구와 정확한 명세·범위·예산 승인을 연결하며 이전 가상환경의 site-packages를 사용하지 않는다. HostHarnessManager는 승인 완료 handle의 자원 예약·상태·종료 확인 경계를 제공하고 Phase 7D에서 메모리 FIFO·취소를 추가했다. venv sandbox·cross-process scheduler가 아니다. 단계별 gate와 복구 제안은 실제 증거를 요구하고 자동 Agent 실행/재시도·운영 배포 권한을 부여하지 않는다. 현재 구현·실증·미완료 경계는 [독립 환경 보고서](PHASE6A_ENVIRONMENTS.md)를 따른다.
+
+`PortingManager.reconcile_environment`는 동일 resolver의 제한된 backtracking으로 lock 순서를 보존하면서 실제 Requires-Dist/Requires-Python/extra/marker 제약을 확인하고 근거 graph를 반환한다. 캐시 메타데이터는 UNBOUND_CACHE이며 archive와 바인딩 전까지 UNKNOWN이다. 선택적 Wheel `metadata_sha256`은 기존 환경 지문을 유지하도록 None일 때 생략하며 Builder가 설치 전에 실제 metadata를 대조한다. 현재 다운로드 경로는 검토 자료 설계만 제공하고 실행 어댑터는 구현하지 않는다. Native 설치·Docker build·SOC 실행 승인은 분리한다. [당시 의존성 검토](PHASE6A_DEPENDENCIES.md)와 [현재 실행 준비](PHASE6A_EXECUTION_READINESS.md)를 따른다.
+
+`PortingManager.search_environment_compatibility`는 같은 resolver를 사용해 검토된 유한 runtime/OS/architecture·optional Backend·분리 경계를 탐색한다. metadata 없는 버전을 배제하고 전체 검색 예산을 제한한다. STATIC_COMPATIBLE/NEEDS_EVIDENCE/CONFLICT/BLOCKED는 정적 판정이며 실행 검증이 아니다. 다른 Python/OS의 정적 분기는 설치용 resolution을 만들지 않아 기존 Builder 지원 범위나 승인을 확장하지 않는다. 분리 후보는 실제 호출 경로·IPC 계약·기능 보존 근거를 요구한다. [탐색 계약과 SOC 결과](PHASE6A_COMPATIBILITY.md)를 따른다.
+
+`PortingManager.resolve_hardware_environment`는 `contracts/distributions`의 검토된 Wheel 후보와 기존 AgentProfile/TargetProfile을 받아 같은 dependency search를 재사용한다. 같은 패키지 버전의 CPU/CUDA Wheel도 archive SHA와 개별 METADATA 근거를 구분하고, marker/extra·상위 버전 제약을 유지한 채 그래프를 다시 계산한다. `RuntimeInfo.python_abi`와 `ResourceCapacity.storage_available_bytes`는 선택 필드로, 기존 JSON에서 생략된 경우 그대로 생략하여 과거 기록·승인 해시를 보존한다. GPU 불명과 CUDA 불가는 구분하고, GPU 패키지를 근거 없이 제거하지 않는다. 공식 URL은 출처 기록이며 네트워크 실행 권한이 아니다. STATIC_FIT도 설치·기능 동등성을 뜻하지 않는다. [하드웨어 의존성 보고서](PHASE6A_HARDWARE_DEPENDENCIES.md)를 따른다.
+
+Phase 6A 준비 API `PortingManager.prepare_harness(agent, host, target, request, output_root=..., prepared_data=None)`는 기존 호환성 평가·명세 생성·Builder를 묶는다. `porting.soc`는 실제 SOC 소스를 정적으로 준비하는 전용 진입점이며 실행·승인·최적화는 수행하지 않는다. 현재 제한과 준비 산출물은 [Real SOC 보고서](PHASE6A_REAL_SOC.md)에 기록한다.
+
+선택적 `support_files` 해시와 Builder의 같은 이름의 bytes 인자는 검토한 Harness 평가 파일을 Agent payload와 분리한다. readonly `harness/` 파일과 명세 hash를 검증하고 Porting Manager가 후보에도 같은 파일을 보존한다. 선택적 PROJECT `resolved_requirements`는 정확한 package versions를 고정하며 기본 미지정 동작/JSON은 유지한다. BaselinePlan의 선택적 evaluator_sha256은 별도 의미적 평가기 버전을 비교 조건에 연결한다. 이 준비 정보는 실행 권한을 부여하지 않으며 인라인 Python·Shell 금지는 유지한다.
+
+Phase 6A의 `contracts.equivalence`와 `benchmark.equivalence`는 정확한 SOC 커밋·source/input/artifact/config/evaluator/dependency 지문과 새 Native/Container Run ID를 비교한다. 고정 수치 오차(`atol=1e-6`, `rtol=1e-5`)와 정확한 정책·상태 의미 지문을 분리한다. 10개 확인 항목의 NOT_TESTED/UNSUPPORTED/실패는 최적화 적격 판정을 막는다. 이는 비교 함수의 계약이며 기존 범용 IncubationEngine에 SOC 전용 정책을 삽입하지 않는다. 실제 SOC 증거 생성·후속 실행 연결은 승인 후 검증해야 하며 이전 SOC 검증 보고서는 새 관측으로 받지 않는다. Porting의 `soc_artifacts`는 pin된 공식 Catalog의 10개 파일만 해시 검증·읽기 전용 복사하며 모델을 로딩하지 않는다.
+
 IncubationEngine.run/adapt는 Baseline→Diagnose→Hypothesis→Plan→Execute→Measure→Evaluate→Select를 제한 예산으로 조정한다. CandidateExecutor는 기존 BaselineRunner/runtime/storage를 재사용하며 PortingService에 새 package를 요청한다. PortingManager가 기존 LocalFilePipeline 연결·버전 준비·CompatibilityEngine·Harness packaging과 optional SimulatorAdapter/Mock 검증을 담당한다.
 
 과거 계획 전용 계약은 false 권한 그대로 유지하고 contracts/adaptation의 exact 승인·Patch·결과·보고서를 추가한다. source/network/privilege/mount 정책과 원래 package는 변경하지 않는다. 성공 후보는 새 immutable package와 ACCEPTED AdaptationCandidate/품질 증거로 연결하며 자동 운영 배포하지 않는다. pipeline version 불일치는 INVALID, 측정/품질 부족은 INCONCLUSIVE다. 실제 API·예산·rollback reference·한계는 [Phase 5C~5D 안내](PHASE5_INCUBATION.md)를 따른다.
+
+## Phase 6A Source Wheel 정적 준비 경계
+
+PortingManager는 SourceWheelBuilder의 고정 소스/Backend/도구 해시 기반 계획과 산출물 검증, InstallationReadiness를 제공한다. 당시 계획 전용 범위의 후속으로 아래 Secure Build 실행 어댑터를 추가했다. wheel_policy 계약은 정확한 배포 URL 승인과 .pth 정적 분석·범위가 제한된 예외·별도 startup observer 증거를 구분하며 기본 거부를 유지한다. 실제 설치/빌드 승인, 격리/자원 강제 및 미완료 사항은 [상세 경계](PHASE6A_WHEEL_READINESS.md)에 기록한다. 도메인 계층에 subprocess나 downloader를 추가하지 않았다.
+
+후속 Secure Build 경계: 기존 정적 계약을 보존하고 `contracts/secure_build`와 PortingManager의 준비/실행 facade, `runtime/build_sandbox`를 추가했다. 정확한 envelope 승인과 단일 사용 ledger, hash 재검증, 실제 cgroup/RO/network/권한 probe 이후에만 고정 native Backend를 실행한다. host 설치·기존 venv 재사용·Agent import는 없다. 초기 Fixture·실패·수정 이력은 [구현·신뢰 경계](PHASE6A_SECURE_BUILD.md)에 보존한다. 이후 source Wheel 4개를 포함한 총 39개 무결성과 제한된 Setuptools Hook PASS 기록은 [현재 로컬 상태](LOCAL_FEATURE_FIRST.md)를 따른다. 전체 SOC 설치·자연 시작·추론·기능 동등성은 미검증이며 이번 검토에서 실행하지 않았다.
+
+## Phase 8D Runtime 복구
+
+기존 실제 실행 플랫폼에 source/approval/policy-bound Runtime Identity, append-only 실행 저널,
+명시적 읽기 전용 Docker 관측·승인 기반 재연결/종료 조정과 중앙 CLI 조회를 연결한다.
+SQLite와 외부 Docker 효과는 원자적이지 않으며, UNKNOWN 예약과 orphan 경계를 보존한다.
+[복구 명세](PHASE8D_RUNTIME_RECOVERY.md)의 구현/오프라인/실제 Container 검증 수준을 구분한다.
+
+## Phase 8E 공통 운영 모드
+
+[Dual-mode 명세](PHASE8E_DUAL_MODE.md)를 따른다. Personal/Server는 같은 Platform/Host/Porting/Incubation/SQLite를 사용한다. 정적 준비·오프라인 검증과 실제 개인/서버 E2E 인수는 별개다. Portable 의존성 lock 및 서버 인증은 미검증/후속 범위다.
+
+## Phase 9A 대화형 인터페이스
+
+LLM Provider → InteractiveOrchestrator → 승인된 CoreTools → 기존 Analyzer/Generator/Builder/Porting 경로다. 모델 Tool에는 Shell·Runtime 실행을 노출하지 않는다. 실제 실행은 사용자 전용 검토 명령에서 기존 Host/Runtime으로 넘긴다. SQLite는 별도 LLM_SESSION_V1/LLM_BUDGET_V1 payload로 동일 트랜잭션·Audit 저장소를 재사용한다. [구현 경계](PHASE9A_INTERACTIVE_CLI.md)를 참고한다.
+
+## Phase 10A DecisionAdvisor
+
+[DecisionAdvisor 명세](PHASE10A_DECISION_ADVISOR.md)에 따라 기존 Compatibility/Evaluator 옆에 선택적인 Disabled/Mock 참고 평가를 연결한다. 기본 비활성, EVALUATED 거부, 기존 후보 순서·채택·승인 불변이다. 결과는 기존 Session/SQLite Audit로 저장하며 실제 Laya Runtime과 CPU worker는 별도 승인·구현 대상이다.
+
+
+## Phase 10A-R1 ReasoningSupport
+
+[ReasoningSupport 명세](PHASE10A_R1_REASONING_SUPPORT.md)에 따라 Laya는 숫자형 추론 참고 신호만 제공한다. OpenAI는 새 Privacy/CONNECT 검토 후 신호를 참고하거나 다른 판단을 제안할 수 있으며, 최종 Compatibility/Evaluator·Baseline·사용자 승인 경계는 유지한다. Disabled 공개 API/기존 경로·Mock Responses 후속 승인·SQLite 재개·Prompt Injection 차단을 검증한다. 실제 모델 다운로드/추론·CPU Worker는 Phase 10B 별도 승인 대상이고 Phase 6A BLOCKED/INCONCLUSIVE를 유지한다.
+
+
+## Phase 10B CPU Worker Readiness
+
+[CPU Worker 명세](PHASE10B_LAYA_CPU_WORKER.md)에 따라 기존 Docker Sandbox·Host Manager·SQLite Audit를 재사용하는 단일 CPU 모델 Worker의 계약·실행 어댑터·Mock 검증을 추가한다. 기본 Laya Adapter는 비활성/미승인 상태를 유지하고 WorkerRequest의 정확한 별도 TOOL 승인을 요구한다. 모델/구현 해시·입력/출력·CPU/RAM/PID·네트워크·Namespace·종료 확인과 예약 보존을 검증한다. 실제 Worker·모델 다운로드/추론·메모리 실측은 별도 승인 전까지 NOT_TESTED/BLOCKED이며, 기존 Core/Evaluator/Approval/Runtime 정책과 Phase 6A BLOCKED/INCONCLUSIVE를 유지한다.
+
+Phase 10B 추가 Scoring은 INITIAL/ADAPTATION에 공통 3후보 계약을 사용한다. 기존 Compatibility가 FIT/PASS로 검증한 집합만 평가하고, 전부 부적합하면 BLOCKED와 새 CONNECT 필요를 반환한다. 후보 집합·실측 Baseline·Model/정책 지문을 결합하며 점수로 설정/채택/승인을 변경하지 않는다. [세부 계약과 Phase 10C 계획](PHASE10B_LAYA_CPU_WORKER.md)을 따른다.
+
+## Phase 10C — Scoring Benchmark Readiness
+
+[Phase 10C 명세](PHASE10C_LAYA_BENCHMARK.md)에 따라 CPU4/RAM4GiB INITIAL 및 합성 병목 ADAPTATION Fixture, 동일 후보 집합의 A/B/C 비교 계약을 검증한다. 합성 관측은 SIMULATED로 보존하고 실제 Worker는 거부한다. Worker 수 설정 인터페이스가 없는 M3는 UNKNOWN으로 제외한다. 모델·전체 CPU 의존성·격리·성능 실측이 없으면 BLOCKED_NOT_EXECUTABLE이며 실제 다운로드/설치/추론/API는 별도 승인 대상이다. Core/Evaluator/승인/Phase 6A 경계를 유지한다.
+
+## Phase 10C-R1 — Model / Runtime Readiness
+
+[공급망·Runtime 준비 명세](PHASE10C_R1_MODEL_RUNTIME_READINESS.md)에 따라 모델 파일 전체 bytes/Git digest와 CPU Wheel 후보를 고정하고 기존 Wheel의 RECORD를 스트리밍 감사한다. 메타데이터 후보·로컬 파일·native 실행 검증을 구분한다. 전체 SHA-256/원본 Wheel closure/2GiB Peak RSS/실제 namespace·cgroup 근거가 없으면 BLOCKED_NOT_EXECUTABLE이며, readiness 보고서는 실행 승인이 아니다. 기존 Worker/Scoring/Core/Approval 정책을 유지한다.
+
+## Personal Laya CPU Worker (10C-R2-R1)
+
+[전용 uv 프로젝트/로컬 Worker](PHASE10C_R2_R1_PERSONAL_LAYA.md)는 기존 Worker/Host/SQLite/추론 함수를 재사용하는 선택적 Personal backend다. 기존 관리형 Worker의 Docker·Namespace 검증은 그대로 유지한다. Personal 요청은 독립 operation과 정확한 TOOL 승인, 환경/Lock/모델 지문에 결합하며 venv를 Sandbox로 표시하지 않는다. 실제 설치/모델 확보/첫 추론과 OpenAI 후속 CONNECT는 별도 승인이다.

@@ -9,6 +9,7 @@ from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from pydantic import Field, StrictBool, field_validator, model_validator
 
 from .base import SHA256, Contract, EvidenceKind, Fact, Knowledge, PositiveInteger, Text
+from .requirements import RequirementAnalysis
 
 
 class ExecutionMode(StrEnum):
@@ -26,6 +27,9 @@ class PlatformInfo(Contract):
 class ResourceCapacity(Contract):
     cpu_cores: Fact[PositiveInteger] = Field(default_factory=Fact)
     ram_bytes: Fact[PositiveInteger] = Field(default_factory=Fact)
+    storage_available_bytes: Fact[Annotated[int, Field(ge=0, strict=True)]] | None = Field(
+        default=None, exclude_if=lambda fact: fact is None
+    )
 
 
 class HardwareInfo(Contract):
@@ -41,9 +45,13 @@ class HardwareInfo(Contract):
             self.platform.abi,
             self.resources.cpu_cores,
             self.resources.ram_bytes,
+            self.resources.storage_available_bytes,
             self.gpu_present,
         )
-        if any(f.evidence in (EvidenceKind.SIMULATED, EvidenceKind.ESTIMATED) for f in facts):
+        if any(
+            f is not None and f.evidence in (EvidenceKind.SIMULATED, EvidenceKind.ESTIMATED)
+            for f in facts
+        ):
             raise ValueError("Hardware facts cannot contain simulated or estimated capacities")
         return self
 
@@ -63,12 +71,13 @@ class RuntimeInfo(Contract):
     name: Text
     version: Fact[Text] = Field(default_factory=Fact)
     available: Fact[StrictBool] = Field(default_factory=Fact)
+    python_abi: Fact[Text] | None = Field(default=None, exclude_if=lambda fact: fact is None)
 
     @model_validator(mode="after")
     def factual_runtime(self) -> Self:
         if any(
-            f.evidence in (EvidenceKind.SIMULATED, EvidenceKind.ESTIMATED)
-            for f in (self.version, self.available)
+            f is not None and f.evidence in (EvidenceKind.SIMULATED, EvidenceKind.ESTIMATED)
+            for f in (self.version, self.available, self.python_abi)
         ):
             raise ValueError("Runtime support cannot be inferred from simulation or estimates")
         return self
@@ -110,15 +119,19 @@ class HostProfile(Contract):
             self.hardware.platform.abi,
             self.hardware.resources.cpu_cores,
             self.hardware.resources.ram_bytes,
+            self.hardware.resources.storage_available_bytes,
             self.hardware.gpu_present,
             *[
                 getattr(self.deployment, f)
                 for f in DeploymentCapabilities.model_fields
                 if f not in Contract.model_fields
             ],
-            *[f for r in self.runtimes for f in (r.available, r.version)],
+            *[f for r in self.runtimes for f in (r.available, r.version, r.python_abi)],
         )
-        if any(f.status == Knowledge.KNOWN and f.evidence != EvidenceKind.MEASURED for f in facts):
+        if any(
+            f is not None and f.status == Knowledge.KNOWN and f.evidence != EvidenceKind.MEASURED
+            for f in facts
+        ):
             raise ValueError("Known host facts must be measured, not user declarations")
         return self
 
@@ -191,6 +204,16 @@ class AgentSource(Contract):
     content_sha256: SHA256
     file_hashes: dict[Text, SHA256]
     fingerprint_scope: Literal["analyzed_files"] = "analyzed_files"
+    excluded_directories: tuple[Text, ...] = Field(
+        default=(), max_length=32, exclude_if=lambda v: not v
+    )
+
+    @field_validator("excluded_directories")
+    @classmethod
+    def safe_directory_names(cls, value):
+        if any(not name or name in {".", ".."} or "/" in name or "\\" in name for name in value):
+            raise ValueError("SOURCE_EXCLUSION_SINGLE_DIRECTORY_NAME_REQUIRED")
+        return tuple(sorted(set(value)))
 
     @field_validator("file_hashes")
     @classmethod
@@ -249,6 +272,27 @@ class AgentProfile(Contract):
     environment_variables: tuple[EnvironmentVariable, ...] = ()
     configuration_interfaces: tuple[ConfigurationInterface, ...] = ()
     unknowns: tuple[Text, ...] = ()
+    requirement_analysis: RequirementAnalysis | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+    @model_validator(mode="after")
+    def bound_requirement_analysis(self) -> Self:
+        from .base import content_hash
+
+        analysis = self.requirement_analysis
+        if analysis is not None and (
+            analysis.agent_id != self.agent_id
+            or analysis.agent_source_sha256 != self.source.content_sha256
+            or analysis.profile_sha256
+            != content_hash(self.model_dump(mode="json", exclude={"requirement_analysis"}))
+            or any(
+                analysis.analyzed_files.get(name) != digest
+                for name, digest in self.source.file_hashes.items()
+            )
+        ):
+            raise ValueError("REQUIREMENT_ANALYSIS_PROFILE_MISMATCH")
+        return self
 
 
 class CompatibilityVerdict(StrEnum):

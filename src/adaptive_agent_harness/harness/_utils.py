@@ -40,7 +40,14 @@ def no_symlink_ancestors(path: Path) -> None:
             raise HarnessError("UNSAFE_PATH", "Symlink paths are forbidden")
 
 
-def read_regular(root: Path, relative: str, max_bytes: int) -> tuple[bytes, int]:
+def read_regular(
+    root: Path,
+    relative: str,
+    max_bytes: int,
+    *,
+    reject_hardlinks: bool = False,
+    expected_owner: int | None = None,
+) -> tuple[bytes, int]:
     relative_artifact_path(relative)
     no_symlink_ancestors(root)
     descriptors: list[int] = []
@@ -54,6 +61,10 @@ def read_regular(root: Path, relative: str, max_bytes: int) -> tuple[bytes, int]
         file_fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
         descriptors.append(file_fd)
         info = os.fstat(file_fd)
+        if expected_owner is not None and info.st_uid != expected_owner:
+            raise HarnessError("UNSAFE_SOURCE", "Source owner mismatch")
+        if reject_hardlinks and info.st_nlink != 1:
+            raise HarnessError("UNSAFE_SOURCE", "Hard-linked inputs are forbidden")
         if not stat.S_ISREG(info.st_mode):
             raise HarnessError("UNSAFE_SOURCE", "Only regular source files are permitted")
         if info.st_size > max_bytes:

@@ -63,6 +63,9 @@ class FunctionalValidation(Contract):
 class ExperimentConditions(Contract):
     environment_sha256: SHA256 | None = Field(default=None, exclude_if=lambda v: v is None)
     data_fingerprints: dict[Text, SHA256] = Field(default_factory=dict, exclude_if=lambda v: not v)
+    simulation_fingerprints: dict[Text, SHA256] = Field(
+        default_factory=dict, exclude_if=lambda v: not v
+    )
     data_preparation_run_id: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
     input_sha256: SHA256
     evaluator_sha256: SHA256

@@ -1,0 +1,8 @@
+{
+  "schema_version": "1.0",
+  "pattern": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "copies": 1024,
+  "jobs": 32,
+  "rounds": 1000,
+  "expected_digest": "d8b2af1c85cdb4588e978aed5875e12cbfd20f68009823cf914b40cf41d8e4ce"
+}

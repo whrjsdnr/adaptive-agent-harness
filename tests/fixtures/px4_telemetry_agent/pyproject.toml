@@ -1,0 +1,6 @@
+[project]
+name = "aah-px4-readonly-telemetry-fixture"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+# rclpy and px4_msgs must be preinstalled and fingerprinted in the approved image.

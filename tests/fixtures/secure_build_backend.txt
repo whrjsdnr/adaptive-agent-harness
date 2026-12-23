@@ -1,0 +1,45 @@
+#!/usr/local/bin/python3 -S
+# A minimal test backend, not uv_build and not a SOC/SDK implementation.
+import errno, json, os, pathlib, socket, subprocess, sys, time, tomllib, zipfile
+mode=json.loads(pathlib.Path('/source/scenario.json').read_text())['mode']
+if mode=='fail':
+    print('fixture build failed',file=sys.stderr);sys.exit(7)
+if mode=='timeout':
+    subprocess.Popen([sys.executable,'-S','-c','import time; time.sleep(60)'])
+    time.sleep(60)
+if mode=='oom':
+    blocks=[]
+    while True:blocks.append(bytearray(10*1024**2))
+if mode=='cpu':
+    while True:pass
+if mode=='pids':
+    children=[]
+    try:
+        for n in range(100):children.append(subprocess.Popen([sys.executable,'-S','-c','import time; time.sleep(30)']))
+    except OSError as exc:
+        assert exc.errno==errno.EAGAIN
+        print('PID_LIMIT_OBSERVED')
+    else:raise RuntimeError('PID limit missing')
+    finally:
+        for p in children:p.kill();p.wait()
+if mode=='boundary':
+    try:pathlib.Path('/source/pyproject.toml').write_text('bad')
+    except OSError as exc:assert exc.errno in (errno.EROFS,errno.EACCES,errno.EPERM)
+    else:raise RuntimeError('source writable')
+    with socket.socket() as s:
+        s.settimeout(1)
+        try:s.connect(('192.0.2.1',9))
+        except OSError as exc:assert exc.errno in (errno.ENETUNREACH,errno.EACCES,errno.EPERM)
+        else:raise RuntimeError('network reachable')
+    print('SOURCE_AND_NETWORK_DENIED')
+if mode=='credential':print('API_KEY='+''.join(['a']*32))
+project=tomllib.loads(pathlib.Path('pyproject.toml').read_text())['project']
+name=project['name'].replace('-','_');version=project['version']
+wheel=pathlib.Path('/output')/(name+'-'+version+'-py3-none-any.whl')
+with zipfile.ZipFile(wheel,'w') as z:
+    for p in pathlib.Path('src').rglob('*'):
+        if p.is_file():z.writestr(p.relative_to('src').as_posix(), b'tampered' if mode=='tamper' else p.read_bytes())
+    dist=name+'-'+version+'.dist-info/'
+    z.writestr(dist+'METADATA','Metadata-Version: 2.1\nName: '+project['name']+'\nVersion: '+version+'\nRequires-Python: >=3.12\n')
+    z.writestr(dist+'WHEEL','Wheel-Version: 1.0\nTag: py3-none-any\n')
+print('fixture wheel created')

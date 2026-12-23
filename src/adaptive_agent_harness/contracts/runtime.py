@@ -27,9 +27,14 @@ class ExecutionApproval(Contract):
 
 class BaselinePlan(Contract):
     input_sha256: SHA256
+    evaluator_sha256: SHA256 | None = Field(default=None, exclude_if=lambda value: value is None)
     seed: int | None = None
     repetitions: int = Field(default=1, ge=1, le=100)
     warmups: int = Field(default=0, ge=0, le=100)
+    measurement_repetition: int | None = Field(
+        default=None, ge=1, le=100, exclude_if=lambda v: v is None
+    )
+    measurement_warmup: StrictBool = Field(default=False, exclude_if=lambda v: not v)
     timeout_seconds: float = Field(gt=0, le=86400)
     build_timeout_seconds: float = Field(default=300, gt=0, le=3600)
     log_limit_bytes: int = Field(default=65536, ge=1, le=1048576)
@@ -45,6 +50,12 @@ class RuntimeRecord(Contract):
     image_id: str | None = None
     container_id: str | None = None
     execution_started: bool = False
+    host_pid: int | None = Field(default=None, gt=0, strict=True, exclude_if=lambda v: v is None)
+    cpu_seconds_observed: float | None = Field(default=None, ge=0, exclude_if=lambda v: v is None)
+    memory_peak_bytes_observed: int | None = Field(
+        default=None, ge=0, strict=True, exclude_if=lambda v: v is None
+    )
+    termination_confirmed: StrictBool = Field(default=False, exclude_if=lambda v: not v)
     started_at: AwareDatetime | None = None
     finished_at: AwareDatetime | None = None
     wall_seconds: float | None = Field(default=None, ge=0)
@@ -78,12 +89,19 @@ class RuntimeRecord(Contract):
             or self.wall_seconds is not None
             or self.cpu_percent_samples
             or self.memory_bytes_samples
+            or self.host_pid is not None
+            or self.cpu_seconds_observed is not None
+            or self.memory_peak_bytes_observed is not None
         ):
             raise ValueError("Unexecuted runs cannot contain runtime measurements")
         if any(value < 0 for value in (*self.cpu_percent_samples, *self.memory_bytes_samples)):
             raise ValueError("Resource samples cannot be negative")
         if self.started_at and self.finished_at and self.finished_at < self.started_at:
             raise ValueError("Finish time precedes start time")
+        if self.termination_confirmed and (
+            self.container_state.value not in ("exited", "dead") or self.exit_code.value is None
+        ):
+            raise ValueError("Termination requires an observed terminal state and exit code")
         return self
 
 

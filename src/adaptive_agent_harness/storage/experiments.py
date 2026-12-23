@@ -5,6 +5,7 @@ import tempfile
 from pathlib import Path
 
 from adaptive_agent_harness.contracts.adaptation import ExperimentOutcome, IncubationReport
+from adaptive_agent_harness.contracts.mock_optimization import MockOptimizationResult
 
 
 class JsonExperimentStore:
@@ -16,7 +17,7 @@ class JsonExperimentStore:
             stat = os.fstat(root)
             self._identity = (stat.st_dev, stat.st_ino)
 
-    def save(self, record: ExperimentOutcome | IncubationReport) -> Path:
+    def save(self, record: ExperimentOutcome | IncubationReport | MockOptimizationResult) -> Path:
         from adaptive_agent_harness.data.local import directory_fd
 
         model = type(record)

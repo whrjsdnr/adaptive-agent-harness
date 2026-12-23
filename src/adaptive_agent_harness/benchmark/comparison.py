@@ -2,6 +2,7 @@
 
 import statistics
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 from adaptive_agent_harness.contracts import (
     BenchmarkResult,
@@ -17,6 +18,9 @@ from adaptive_agent_harness.contracts.optimization import (
 )
 from adaptive_agent_harness.harness._utils import content_hash
 
+if TYPE_CHECKING:
+    from adaptive_agent_harness.contracts.mock_optimization import SimulatedComparison
+
 
 def signature(result: BenchmarkResult) -> tuple:
     c = result.conditions
@@ -31,10 +35,13 @@ def signature(result: BenchmarkResult) -> tuple:
         content_hash(result.host.model_dump(mode="json")),
         content_hash(result.target.model_dump(mode="json")),
         tuple(sorted(c.data_fingerprints.items())),
+        tuple(sorted(c.simulation_fingerprints.items())),
     )
 
 
-def summarize(results: Sequence[BenchmarkResult]) -> dict[str, MetricStatistics]:
+def summarize(
+    results: Sequence[BenchmarkResult], *, _evidence: EvidenceKind = EvidenceKind.MEASURED
+) -> dict[str, MetricStatistics]:
     names = (
         set.intersection(*(set(m.name for m in r.metrics) for r in results)) if results else set()
     )
@@ -46,7 +53,7 @@ def summarize(results: Sequence[BenchmarkResult]) -> dict[str, MetricStatistics]
             if len(matches) != 1:
                 raise ValueError("Duplicate metric names cannot be compared")
             metric = matches[0]
-            if metric.evidence != EvidenceKind.MEASURED or metric.value is None or metric.value < 0:
+            if metric.evidence != _evidence or metric.value is None or metric.value < 0:
                 items = []
                 break
             # One prepared batch reused by three Agent runs is one data measurement, not three.
@@ -87,6 +94,28 @@ class BenchmarkComparisonEngine:
         *,
         policy: ComparisonPolicy | None = None,
     ) -> ExperimentComparison:
+        return ExperimentComparison(
+            **self._compare(baseline, candidate, policy, EvidenceKind.MEASURED)
+        )
+
+    def compare_simulated(
+        self,
+        baseline: Sequence[BenchmarkResult],
+        candidate: Sequence[BenchmarkResult],
+        *,
+        policy: ComparisonPolicy | None = None,
+    ) -> "SimulatedComparison":
+        """Same statistics/policy, distinct non-authorizing outcome and SIMULATED facts."""
+        from adaptive_agent_harness.contracts.mock_optimization import SimulatedComparison
+
+        data = self._compare(baseline, candidate, policy, EvidenceKind.SIMULATED)
+        decision = {"ACCEPTED": "MOCK_ACCEPTED", "REJECTED": "MOCK_REJECTED"}.get(
+            data["decision"].value, "INCONCLUSIVE"
+        )
+        data["decision"] = CandidateDecision.INCONCLUSIVE
+        return SimulatedComparison(comparison=ExperimentComparison(**data), decision=decision)
+
+    def _compare(self, baseline, candidate, policy, evidence: EvidenceKind) -> dict:
         policy = ComparisonPolicy.model_validate_json(
             (policy or ComparisonPolicy()).model_dump_json()
         )
@@ -100,7 +129,11 @@ class BenchmarkComparisonEngine:
         reasons = []
         comparable = True
         if not baseline or not candidate:
-            reasons.append("EMPTY_MEASURED_GROUP")
+            reasons.append(
+                "EMPTY_MEASURED_GROUP"
+                if evidence == EvidenceKind.MEASURED
+                else "EMPTY_SIMULATED_GROUP"
+            )
             comparable = False
         if len({r.run_id for r in all_results}) != len(all_results) or len(
             {r.benchmark_id for r in all_results}
@@ -114,13 +147,17 @@ class BenchmarkComparisonEngine:
             if len({(r.harness_id, r.harness_sha256) for r in group}) > 1:
                 reasons.append("MIXED_HARNESS_VERSIONS_WITHIN_GROUP")
                 comparable = False
-        if any(r.execution_evidence != EvidenceKind.MEASURED for r in all_results):
-            reasons.append("EXECUTION_NOT_MEASURED")
+        if any(r.execution_evidence != evidence for r in all_results):
+            reasons.append(
+                "EXECUTION_NOT_MEASURED"
+                if evidence == EvidenceKind.MEASURED
+                else "EXECUTION_NOT_SIMULATED"
+            )
             comparable = False
         if any(r.conditions.environment_sha256 is None for r in all_results):
             reasons.append("ENVIRONMENT_EVIDENCE_UNKNOWN")
             comparable = False
-        bs, cs = summarize(baseline), summarize(candidate)
+        bs, cs = summarize(baseline, _evidence=evidence), summarize(candidate, _evidence=evidence)
         methods = {}
         for result in all_results:
             for metric in result.metrics:
@@ -143,13 +180,17 @@ class BenchmarkComparisonEngine:
             and all(r.functional_validation.status == "PASS" for r in all_results)
             and all(
                 r.functional_validation.quality_degraded.value is False
-                and r.functional_validation.quality_degraded.evidence == EvidenceKind.MEASURED
+                and r.functional_validation.quality_degraded.evidence == evidence
                 and r.functional_validation.compared_to_benchmark_id in base_ids
                 for r in candidate
             )
         ):
             quality = known(
-                True, "Linked measured quality comparison outcomes", EvidenceKind.MEASURED
+                True,
+                "Linked measured quality comparison outcomes"
+                if evidence == EvidenceKind.MEASURED
+                else "Linked SIMULATED quality comparison outcomes",
+                evidence,
             )
         if any(
             r.functional_validation.status == "FAIL"
@@ -162,7 +203,7 @@ class BenchmarkComparisonEngine:
             reasons.append("FUNCTIONAL_VALIDATION_UNKNOWN")
         elif any(
             r.functional_validation.quality_degraded.value is not False
-            or r.functional_validation.quality_degraded.evidence != EvidenceKind.MEASURED
+            or r.functional_validation.quality_degraded.evidence != evidence
             or r.functional_validation.compared_to_benchmark_id not in base_ids
             for r in candidate
         ):
@@ -183,12 +224,20 @@ class BenchmarkComparisonEngine:
                 if policy.direction == "HIGHER":
                     delta = -delta
                 improvement = known(
-                    delta, "Derived from measured group medians", EvidenceKind.MEASURED
+                    delta,
+                    "Derived from measured group medians"
+                    if evidence == EvidenceKind.MEASURED
+                    else "Derived from SIMULATED group medians",
+                    evidence,
                 )
                 noise = 2 * max(b.coefficient_variation or 0, c.coefficient_variation or 0)
                 if delta >= policy.min_improvement_fraction and delta > noise:
                     decision = CandidateDecision.ACCEPTED
-                    reasons.append("QUALITY_PRESERVED_STABLE_MEASURED_IMPROVEMENT")
+                    reasons.append(
+                        "QUALITY_PRESERVED_STABLE_MEASURED_IMPROVEMENT"
+                        if evidence == EvidenceKind.MEASURED
+                        else "QUALITY_PRESERVED_STABLE_SIMULATED_IMPROVEMENT"
+                    )
                 elif delta >= policy.min_improvement_fraction:
                     reasons.append("EFFECT_WITHIN_OBSERVED_VARIATION")
                 else:
@@ -199,18 +248,19 @@ class BenchmarkComparisonEngine:
 
         def success(group):
             if not group or any(
-                r.execution_evidence != EvidenceKind.MEASURED
-                or r.functional_validation.status == "UNKNOWN"
+                r.execution_evidence != evidence or r.functional_validation.status == "UNKNOWN"
                 for r in group
             ):
                 return Fact[float]()
             return known(
                 sum(r.functional_validation.status == "PASS" for r in group) / len(group),
-                "Measured functional outcomes",
-                EvidenceKind.MEASURED,
+                "Measured functional outcomes"
+                if evidence == EvidenceKind.MEASURED
+                else "SIMULATED functional outcomes",
+                evidence,
             )
 
-        return ExperimentComparison(
+        return dict(
             baseline_ids=tuple(r.benchmark_id for r in baseline),
             candidate_ids=tuple(r.benchmark_id for r in candidate),
             evidence_run_ids=tuple(r.run_id for r in all_results),

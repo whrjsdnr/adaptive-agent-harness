@@ -1,5 +1,6 @@
 """Offline test data; these fixtures are not platform-created Agents."""
 
+import hashlib
 import socket
 import subprocess
 from uuid import uuid4
@@ -39,7 +40,50 @@ SOURCE_HASH = "a" * 64
 
 
 @pytest.fixture(autouse=True)
+def isolated_user_tui_preferences(monkeypatch, request, tmp_path_factory):
+    """Even a scripted interactive CLI test must never alter the user's last project."""
+    identity = hashlib.sha256(request.node.nodeid.encode()).hexdigest()[:20]
+    monkeypatch.setenv(
+        "XDG_CONFIG_HOME", str(tmp_path_factory.getbasetemp() / "user-config" / identity)
+    )
+
+
+@pytest.fixture(autouse=True)
 def offline_only(monkeypatch, request):
+    if request.node.get_closest_marker("rootfs_observer_fixture"):
+        if not request.config.getoption("--run-rootfs-observer-fixture"):
+            pytest.skip("Inert host-process observer fixture requires explicit opt-in")
+
+        # Only these synthetic fixtures may start local Python helpers. Network
+        # remains denied, and no real ARM64 input or runtime is authorized.
+        def denied(*args, **kwargs):
+            pytest.fail("RootFS observer fixtures must remain offline")
+
+        monkeypatch.setattr(socket.socket, "connect", denied)
+        monkeypatch.setattr(socket, "create_connection", denied)
+        return
+    if request.node.get_closest_marker("platform_runtime"):
+        if not request.config.getoption("--run-platform-runtime"):
+            pytest.skip("Integrated runtime requires a new exact Phase 8B review approval")
+        return
+    if request.node.get_closest_marker("real_runtime"):
+        if not request.config.getoption("--run-real-runtime"):
+            pytest.skip(
+                "Real runtime fixture requires exact review approval and --run-real-runtime"
+            )
+        return
+    if request.node.get_closest_marker("installation_fixture"):
+        if not request.config.getoption("--run-installation-fixture"):
+            pytest.skip("Offline installation fixture requires --run-installation-fixture")
+        return
+    if request.node.get_closest_marker("observer_fixture"):
+        if not request.config.getoption("--run-observer-fixture"):
+            pytest.skip("Observer Docker fixture requires explicit --run-observer-fixture")
+        return
+    if request.node.get_closest_marker("build_sandbox"):
+        if not request.config.getoption("--run-build-sandbox"):
+            pytest.skip("Secure build sandbox tests require explicit --run-build-sandbox")
+        return
     if request.node.get_closest_marker("docker"):
         if not request.config.getoption("--run-docker"):
             pytest.skip("Docker integration requires explicit --run-docker authorization")
@@ -55,6 +99,31 @@ def offline_only(monkeypatch, request):
 
 
 def pytest_addoption(parser):
+    parser.addoption("--run-rootfs-observer-fixture", action="store_true", default=False)
+    parser.addoption("--run-platform-runtime", action="store_true", default=False)
+    parser.addoption("--platform-runtime-review", default=None)
+    parser.addoption("--platform-runtime-review-sha256", default=None)
+    parser.addoption("--run-real-runtime", action="store_true", default=False)
+    parser.addoption("--real-runtime-review", default=None)
+    parser.addoption("--real-runtime-review-sha256", default=None)
+    parser.addoption(
+        "--run-installation-fixture",
+        action="store_true",
+        default=False,
+        help="Authorize only offline installation of inert fixture wheels",
+    )
+    parser.addoption(
+        "--run-observer-fixture",
+        action="store_true",
+        default=False,
+        help="Authorize only the inert read-boundary Docker fixture; no Setuptools hooks",
+    )
+    parser.addoption(
+        "--run-build-sandbox",
+        action="store_true",
+        default=False,
+        help="Authorize pinned local-image minimal build sandbox fixtures only",
+    )
     parser.addoption(
         "--run-docker",
         action="store_true",

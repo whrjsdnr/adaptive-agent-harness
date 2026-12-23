@@ -1,0 +1,4 @@
+#!/bin/sh
+# Repository-local launcher; does not install packages or change the database.
+AAH_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 2
+exec "$AAH_ROOT/.venv/bin/python" -m adaptive_agent_harness "$@"

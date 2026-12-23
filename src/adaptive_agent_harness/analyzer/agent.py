@@ -34,6 +34,98 @@ class AnalysisError(ValueError):
 
 
 class AgentAnalyzer:
+    def inspect_platform_constraints(self, agent: AgentProfile, *, target_os: str) -> dict:
+        """Inspect pinned syntax, not execution reachability or platform compatibility.
+
+        Device literals in auxiliary modules must not invalidate a separate CPU
+        entrypoint. Conversely, a CPU CLI declaration is not inference evidence.
+        No source text or absolute path values are returned in diagnostics.
+        """
+        from adaptive_agent_harness.harness._utils import read_regular
+
+        if target_os not in {"linux", "darwin", "win32"}:
+            raise ValueError("PLATFORM_TARGET_UNSUPPORTED")
+        findings, candidates, parsed = [], [], 0
+        root = Path(agent.source.root)
+        for name, digest in sorted(agent.source.file_hashes.items()):
+            raw, _ = read_regular(root, name, self.max_file_bytes, reject_hardlinks=True)
+            if hashlib.sha256(raw).hexdigest() != digest:
+                raise AnalysisError("SOURCE_CHANGED", Path(name), "Pinned source changed")
+            if not name.endswith(".py"):
+                continue
+            try:
+                tree = ast.parse(raw.decode("utf-8-sig"))
+            except (SyntaxError, UnicodeError):
+                findings.append({"file": name, "rule": "UNPARSED_SOURCE", "line": None})
+                continue
+            parsed += 1
+            rows = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call):
+                    keywords = {k.arg: k.value for k in node.keywords if k.arg}
+                    device = keywords.get("device")
+                    if (
+                        isinstance(node.func, ast.Attribute)
+                        and node.func.attr == "to"
+                        and node.args
+                    ):
+                        device = node.args[0]
+                    if (
+                        target_os != "darwin"
+                        and isinstance(device, ast.Constant)
+                        and device.value == "mps"
+                    ):
+                        rows.add((node.lineno, "MPS_DEVICE_LITERAL"))
+                    if (
+                        isinstance(node.func, ast.Attribute)
+                        and node.func.attr == "add_argument"
+                        and any(
+                            isinstance(a, ast.Constant) and a.value == "--device" for a in node.args
+                        )
+                        and isinstance(keywords.get("default"), ast.Constant)
+                        and keywords["default"].value == "cpu"
+                    ):
+                        candidates.append({"file": name, "line": node.lineno, "device": "cpu"})
+                if isinstance(node, (ast.Import, ast.ImportFrom)) and target_os != "darwin":
+                    modules = (
+                        [a.name for a in node.names]
+                        if isinstance(node, ast.Import)
+                        else [node.module or ""]
+                    )
+                    if any(m.split(".")[0] in {"AppKit", "Foundation", "objc"} for m in modules):
+                        rows.add((node.lineno, "DARWIN_IMPORT"))
+                if (
+                    target_os != "darwin"
+                    and isinstance(node, ast.Constant)
+                    and isinstance(node.value, str)
+                    and node.value.startswith(("/Users/", "/opt/homebrew/"))
+                ):
+                    rows.add((node.lineno, "MACOS_ABSOLUTE_PATH"))
+            findings.extend(
+                {"file": name, "line": line, "rule": rule} for line, rule in sorted(rows)
+            )
+        return {
+            "source_sha256": agent.source.content_sha256,
+            "target_os": target_os,
+            "scope": "PINNED_SOURCE_SYNTAX_NOT_REACHABILITY_OR_RUNTIME",
+            "parsed_python_files": parsed,
+            "findings": findings,
+            "cpu_cli_declarations": candidates,
+            "classification": "HARNESS_ADAPTATION_REQUIRED" if findings else "BLOCKED_UNKNOWN",
+            "recovery_order": [
+                "Evaluate existing configurable entrypoint with equivalent required features",
+                "Bind target artifacts, paths, model mounts and input/output via Harness",
+                "Propose a separate Agent patch only if Harness alternatives fail",
+            ],
+            "limitations": [
+                "Imports, guards and call reachability require entrypoint-specific review",
+                "No findings does not prove portability; binary and dependency checks remain",
+                "A CPU CLI declaration does not prove the device is honored by inference",
+            ],
+            "runtime_verified": False,
+            "execution_authority": False,
+        }
+
     EXCLUDED = frozenset(
         {
             ".git",
@@ -41,6 +133,7 @@ class AgentAnalyzer:
             "venv",
             "env",
             ".cache",
+            ".uv-cache",
             "__pycache__",
             ".aws",
             ".codex",
@@ -56,10 +149,22 @@ class AgentAnalyzer:
         }
     )
 
-    def __init__(self, *, max_files: int = 2000, max_file_bytes: int = 2_000_000):
+    def __init__(
+        self,
+        *,
+        max_files: int = 2000,
+        max_file_bytes: int = 2_000_000,
+        excluded_directories: tuple[str, ...] = (),
+    ):
         if max_files <= 0 or max_file_bytes <= 0:
             raise ValueError("Analysis limits must be positive")
         self.max_files, self.max_file_bytes = max_files, max_file_bytes
+        if len(excluded_directories) > 32 or any(
+            not n or n in {".", ".."} or "/" in n or "\\" in n for n in excluded_directories
+        ):
+            raise ValueError("SOURCE_EXCLUSION_SINGLE_DIRECTORY_NAME_REQUIRED")
+        self.extra_exclusions = tuple(sorted(set(excluded_directories)))
+        self.excluded = self.EXCLUDED | set(self.extra_exclusions)
 
     def analyze(
         self,
@@ -67,7 +172,11 @@ class AgentAnalyzer:
         *,
         agent_id: UUID | None = None,
         operational_requirements: OperationalRequirements | None = None,
+        include_requirement_analysis: bool = False,
+        configuration_files: tuple[str, ...] = (),
     ) -> AgentProfile:
+        if configuration_files and not include_requirement_analysis:
+            raise ValueError("REQUIREMENT_ANALYSIS_REQUIRED_FOR_CONFIGURATION_FILES")
         root = Path(project).resolve()
         if not root.is_dir():
             raise AnalysisError("INVALID_INPUT", root, "Expected an existing project directory")
@@ -84,7 +193,7 @@ class AgentAnalyzer:
                     "UNSAFE_PATH", path, "Source path escapes or links outside project"
                 )
             relative = path.relative_to(root)
-            if any(part in self.EXCLUDED or part.startswith(".env") for part in relative.parts) or (
+            if any(part in self.excluded or part.startswith(".env") for part in relative.parts) or (
                 path.name != "pyproject.toml" and path.suffix not in (".py", ".txt", ".in")
             ):
                 raise AnalysisError("UNSAFE_PATH", path, "Excluded files cannot be analyzed")
@@ -224,7 +333,7 @@ class AgentAnalyzer:
             raise AnalysisError("READ_FAILED", root, "Cannot traverse project") from error
 
         for directory, dirs, names in os.walk(root, followlinks=False, onerror=walk_error):
-            dirs[:] = sorted(d for d in dirs if d not in self.EXCLUDED)
+            dirs[:] = sorted(d for d in dirs if d not in self.excluded)
             for folder in dirs:
                 if (Path(directory) / folder).is_symlink():
                     raise AnalysisError(
@@ -365,11 +474,14 @@ class AgentAnalyzer:
             hashes[filename] = file_hash
             digest.update(filename.encode() + b"\0" + file_hash.encode() + b"\n")
         try:
-            return AgentProfile(
+            profile = AgentProfile(
                 agent_id=agent_id or uuid4(),
                 project_name=name,
                 source=AgentSource(
-                    root=str(root), content_sha256=digest.hexdigest(), file_hashes=hashes
+                    root=str(root),
+                    content_sha256=digest.hexdigest(),
+                    file_hashes=hashes,
+                    excluded_directories=self.extra_exclusions,
                 ),
                 requirements=req,
                 python_files=tuple(f for f in sorted(files) if f.endswith(".py")),
@@ -383,3 +495,26 @@ class AgentAnalyzer:
             raise AnalysisError(
                 "INVALID_INPUT", root, "Invalid static project declarations"
             ) from None
+
+        if include_requirement_analysis:
+            # The optional pass reads one file at a time; release legacy byte buffers first.
+            files.clear()
+            from .requirements import AgentRequirementAnalyzer
+
+            try:
+                analysis = AgentRequirementAnalyzer(
+                    max_files=self.max_files, max_file_bytes=self.max_file_bytes
+                ).analyze(profile, configuration_files=configuration_files)
+                return AgentProfile.model_validate(
+                    {**profile.model_dump(), "requirement_analysis": analysis}
+                )
+            except TimeoutError:
+                # Deadline exhaustion is not evidence of invalid source declarations.
+                raise
+            except (ValueError, OSError, RecursionError):
+                raise AnalysisError(
+                    "REQUIREMENT_ANALYSIS_FAILED",
+                    root,
+                    "Cannot safely analyze requirement evidence",
+                ) from None
+        return profile
