@@ -154,11 +154,11 @@ Docker/Gazebo를 실제로 돌린 결과이며, **실제 장치** 결과는 현�
 
 | 결과 | 건수 |
 |---|---:|
-| passed | **5,884** |
-| failed | 1 (타이밍 의존, 아래 참고) |
-| errors | 0 |
+| passed | **5,885** |
+| failed | **0** |
+| errors | **0** |
 | skipped | 81 (Docker·실제 Runtime·설치 Fixture 등 명시 opt-in 마커. 통과 증거 아님) |
-| 소요 | 3,809초 (약 63분) |
+| 소요 | 3,294초 (약 55분) |
 
 1차 전체 실행(passed 5,857 / failed 14 / errors 13)의 27건은 다음 원인을 수정한 뒤 모두 통과했다.
 
@@ -169,9 +169,8 @@ Docker/Gazebo를 실제로 돌린 결과이며, **실제 장치** 결과는 현�
 | 정적 검사 Mock에 `policy_findings` 누락 | 5 | Mock을 실제 `inspect()` 반환 형태로 갱신 |
 | Stub 호출 시그니처 불일치 | 1 | Stub을 현재 `verify_runtime_versions(file_agent)` 호출에 맞춤 |
 
-재실행에서 실패한 1건(`test_managed_execution.py::test_start_receipt_and_explicit_resource_release`)은
-전체 실행 부하에서 백그라운드 스레드 종료 대기 3초를 넘긴 경우다. 해당 파일 단독 실행은 반복 15회 모두
-통과했으며, 대기 상한을 30초로 늘렸다. 이 변경 후 전체 Suite는 다시 실행하지 않았다.
+2차 실행에서는 `test_managed_execution.py`의 스레드 종료 대기(3초)가 전체 실행 부하에서 1회 초과돼
+대기 상한을 30초로 늘렸다. 위 표는 이 수정까지 반영한 3차 전체 실행 결과다.
 
 Lint: `ruff check src scripts tests examples` 통과, `ruff format --check` 739개 파일 통과.
 
